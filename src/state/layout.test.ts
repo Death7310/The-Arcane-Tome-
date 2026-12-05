@@ -110,9 +110,9 @@ describe('pages', () => {
 
   it('keeps the spell, feat and background lists on the Library, off the main sheet', () => {
     const l = defaultLayout();
-    expect(page(l, 'library').panels).toEqual(['species', 'compendium', 'feats', 'featureLibrary', 'backgrounds']);
+    expect(page(l, 'library').panels).toEqual(['books', 'species', 'compendium', 'feats', 'featureLibrary', 'backgrounds']);
     expect(page(l, 'magic').panels).toEqual(['spells']);
-    for (const id of ['species', 'compendium', 'feats', 'featureLibrary', 'backgrounds'] as const) expect(onSheet(l, id)).toBe(false);
+    for (const id of ['books', 'species', 'compendium', 'feats', 'featureLibrary', 'backgrounds'] as const) expect(onSheet(l, id)).toBe(false);
     expect(onSheet(l, 'spells')).toBe(true);
   });
 

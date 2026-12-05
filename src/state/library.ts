@@ -77,15 +77,23 @@ export async function loadLibrary(): Promise<Pack[]> {
   }
 }
 
-/** The library for a component: its packs, and actions that keep the catalog in step. */
+/** Everyone showing the library (the Books panel, the library dialog), told when it changes. */
+const listeners = new Set<(ps: Pack[]) => void>();
+
+/** The library for a component: its packs, and actions that keep the catalog (and every other view of it) in step. */
 export function useLibrary() {
   const [packs, setPacks] = useState<Pack[] | null>(null);
   const [error, setError] = useState('');
+  useEffect(() => {
+    listeners.add(setPacks);
+    return () => void listeners.delete(setPacks);
+  }, []);
   const refresh = useCallback(async () => {
     try {
       const ps = await listPacks();
-      setPacks(ps);
       applyPacks(ps);
+      for (const tell of listeners) tell(ps);
+      setPacks(ps);
     } catch (e) {
       setError((e as Error).message);
       setPacks([]);

@@ -8,7 +8,8 @@ import { FeaturesPanel, InventoryPanel, NotesPanel } from './components/GearPane
 import { LanguagesPanel } from './components/Languages';
 import { PagesDialog } from './components/Pages';
 import { TilePanel } from './components/Tiles';
-import { LibraryDialog } from './components/Library';
+import { BooksPanel, LibraryDialog } from './components/Library';
+import { ItemPowersPanel } from './components/ItemPowers';
 import { CharactersDialog, SettingsDialog } from './components/Menus';
 import { AdvChip, ResultCard } from './components/Results';
 import { SpellsPanel } from './components/SpellsPanel';
@@ -63,6 +64,8 @@ const PANEL_VIEWS: Record<PanelId, () => React.JSX.Element> = {
   species: SpeciesLibraryPanel,
   enemies: EnemiesPanel,
   battle: BattlePanel,
+  items: ItemPowersPanel,
+  books: BooksPanel,
   initiative: InitiativePanel,
   counters: CountersPanel,
   backgrounds: BackgroundLibraryPanel,
@@ -90,6 +93,8 @@ const PANEL_NAMES: Record<PanelId, string> = {
   species: 'Species',
   enemies: 'Enemies',
   battle: 'Battle',
+  items: 'Items & powers',
+  books: 'Your books',
   initiative: 'Initiative',
   counters: 'Counters',
   backgrounds: 'Background library',

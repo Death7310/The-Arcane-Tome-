@@ -152,6 +152,80 @@ interface TextItemLike {
   str: string;
   hasEOL?: boolean;
   transform?: number[];
+  width?: number;
+}
+
+/** A piece of a page's text where the PDF put it: x from the left, y up from the bottom, its width and size. */
+export interface Run {
+  str: string;
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+  eol: boolean;
+}
+
+/** Runs into lines in the order the PDF lists them, breaking where the baseline moves. */
+function streamLines(runs: Run[]): { text: string; size: number }[] {
+  const out: { text: string; size: number }[] = [];
+  let line = '';
+  let size = 0;
+  let lastY: number | null = null;
+  const end = () => {
+    if (line.trim()) out.push({ text: line.trim(), size });
+    line = '';
+    size = 0;
+  };
+  for (const r of runs) {
+    if (lastY !== null && Math.abs(r.y - lastY) > 3 && line.trim()) end();
+    line += (line && !line.endsWith(' ') && r.str && !r.str.startsWith(' ') ? ' ' : '') + r.str;
+    if (r.str.trim()) size = Math.max(size, r.size);
+    lastY = r.y;
+    if (r.eol) end();
+  }
+  end();
+  return out;
+}
+
+/**
+ * A page's lines in reading order. Most books' PDFs list their text column by column, and are
+ * read as they come. Some (and some scans with a text layer added) list it straight across
+ * the page, both columns on one line: those pages are read left column first, then the right,
+ * with anything spanning both (a chapter title) where it sits above them.
+ */
+export function pageLines(runs: Run[], pageWidth: number): { text: string; size: number }[] {
+  const text = runs.filter((r) => r.str.trim());
+  if (text.length < 12 || pageWidth <= 0) return streamLines(runs);
+  const mid = pageWidth / 2;
+  const gutter = pageWidth * 0.03;
+  // Lines (by baseline) with text on both sides of the middle and a gap across it: the columns run together.
+  const rows = new Map<number, Run[]>();
+  for (const r of text) {
+    const key = Math.round(r.y / 3);
+    rows.set(key, [...(rows.get(key) ?? []), r]);
+  }
+  let across = 0;
+  let counted = 0;
+  for (const row of rows.values()) {
+    counted++;
+    const sorted = [...row].sort((a, b) => a.x - b.x);
+    const left = sorted.filter((r) => r.x + r.w <= mid + gutter);
+    const right = sorted.filter((r) => r.x >= mid - gutter);
+    if (left.length && right.length && left.length + right.length === sorted.length) {
+      const gapFrom = Math.max(...left.map((r) => r.x + r.w));
+      const gapTo = Math.min(...right.map((r) => r.x));
+      if (gapTo - gapFrom >= gutter * 0.6) across++;
+    }
+  }
+  if (counted < 6 || across / counted < 0.3) return streamLines(runs);
+  // Two columns run together: each column top to bottom, then the next.
+  const side = (r: Run) => (r.x + r.w <= mid + gutter ? 'left' : r.x >= mid - gutter ? 'right' : 'full');
+  const byLine = (rs: Run[]) => [...rs].sort((a, b) => b.y - a.y || a.x - b.x).map((r) => ({ ...r, eol: false }));
+  const top = Math.max(...text.filter((r) => side(r) !== 'full').map((r) => r.y));
+  const full = text.filter((r) => side(r) === 'full');
+  const heading = full.filter((r) => r.y > top);
+  const rest = full.filter((r) => r.y <= top);
+  return [...streamLines(byLine(heading)), ...streamLines(byLine([...text.filter((r) => side(r) === 'left'), ...rest])), ...streamLines(byLine(text.filter((r) => side(r) === 'right')))];
 }
 
 export async function extractPdf(data: Uint8Array): Promise<Extracted> {
@@ -167,26 +241,19 @@ export async function extractPdf(data: Uint8Array): Promise<Extracted> {
   // Lines with their text size, so headings (set larger than the body text) can be marked.
   const lines: { text: string; size: number }[] = [];
   for (let p = 1; p <= doc.numPages; p++) {
-    const content = await (await doc.getPage(p)).getTextContent();
-    let line = '';
-    let size = 0;
-    let lastY: number | null = null;
-    const end = () => {
-      if (line.trim()) lines.push({ text: line.trim(), size });
-      line = '';
-      size = 0;
-    };
-    for (const raw of content.items as TextItemLike[]) {
-      if (typeof raw.str !== 'string') continue;
-      const y = raw.transform ? raw.transform[5] : null;
-      // A new baseline means a new line even when the PDF doesn't say so.
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 3 && line.trim()) end();
-      line += (line && !line.endsWith(' ') && raw.str && !raw.str.startsWith(' ') ? ' ' : '') + raw.str;
-      if (raw.transform && raw.str.trim()) size = Math.max(size, Math.hypot(raw.transform[2], raw.transform[3]));
-      if (y !== null) lastY = y;
-      if (raw.hasEOL) end();
-    }
-    end();
+    const page = await doc.getPage(p);
+    const content = await page.getTextContent();
+    const runs: Run[] = (content.items as TextItemLike[])
+      .filter((raw) => typeof raw.str === 'string')
+      .map((raw) => ({
+        str: raw.str,
+        x: raw.transform ? raw.transform[4] : 0,
+        y: raw.transform ? raw.transform[5] : 0,
+        w: raw.width ?? 0,
+        size: raw.transform ? Math.hypot(raw.transform[2], raw.transform[3]) : 0,
+        eol: !!raw.hasEOL,
+      }));
+    lines.push(...pageLines(runs, page.getViewport({ scale: 1 }).width));
     lines.push({ text: '', size: 0 });
   }
   const textLines = markHeadings(lines);

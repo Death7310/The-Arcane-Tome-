@@ -241,7 +241,9 @@ export function spellAttack(c: Character, spell?: Pick<Spell, 'abilityOverride' 
   ]);
 }
 
-export function spellSaveDc(c: Character, spell?: Pick<Spell, 'abilityOverride' | 'grantedBy'>): Breakdown {
+export function spellSaveDc(c: Character, spell?: Pick<Spell, 'abilityOverride' | 'grantedBy' | 'dcOverride'>): Breakdown {
+  // Cast from an item with its own DC.
+  if (spell?.dcOverride) return { total: spell.dcOverride, parts: [{ label: 'The item’s DC', value: spell.dcOverride }] };
   const a = spellAbility(c, spell) ?? 'int';
   return sum([
     { label: 'Base', value: 8 },

@@ -4,6 +4,7 @@ import { useChar } from '../state/character';
 import { useTable, type Advantage, type RollEntry } from '../state/table';
 import { availableBoosts, compMaxHp, isHere } from '../systems/dnd5e/companion';
 import { ElementPicker } from './CompanionsPanel';
+import { ItemHitButtons } from './ItemPowers';
 
 export function EntryView({
   e,
@@ -197,6 +198,7 @@ export function EntryActions({ e }: { e: RollEntry }) {
     <>
       <TargetActions e={e} />
       <BoostButtons e={e} />
+      <ItemHitButtons e={e} />
       <ConcentrationButton e={e} />
       <SaveCheckButtons e={e} />
     </>

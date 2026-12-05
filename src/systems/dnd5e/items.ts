@@ -187,11 +187,26 @@ export interface ParsedItem {
   found: string[];
   /** Things to check. */
   check: string[];
+  /** Its type from its type line ("Rod", "Wand", "Potion", "Wondrous item"), when it had one. */
+  category?: string;
 }
 
 const TYPE_LINE =
   /^(weapon|armou?r|shield|wondrous item|potion|ring|rod|scroll|staff|wand|ammunition|(?:simple|martial)\s+(?:melee|ranged)\s+weapon|(?:melee|ranged)\s+weapon|(?:light|medium|heavy)\s+armou?r)\b\s*(?:\(([^)]*)\))?\s*,?\s*(.*)$/i;
 const RARITY_RE = /\b(very rare|uncommon|common|rare|legendary|artifact|rarity varies)\b/i;
+
+/**
+ * Whether a line is an item's type line ("Rod, rare", "Weapon (longsword), rare", "Wondrous
+ * item", "Martial Melee Weapon") and not a name that starts with a type word ("Rod of Embers",
+ * "Wand of Magic Missiles", "Potion of Healing"): after the type comes a comma, a bracket, a
+ * rarity or nothing.
+ */
+function isTypeLine(l: string): boolean {
+  const m = TYPE_LINE.exec(l);
+  if (!m) return false;
+  const after = l.trim().slice(m[1].length);
+  return /^\s*[,(]/.test(after) || !after.trim() || RARITY_RE.test(after.split(/\s+/).slice(0, 3).join(' '));
+}
 const LABEL_RE =
   /^(damage type|damage|dmg|properties|property|weapon mastery|mastery|range|weight|cost|price|rarity|attunement|attack bonus|to hit|attack|notes?|armou?r class|ac|type|item type)(\s*[:–-]\s*|\s+)(.+)$/i;
 // Without a colon, a label only counts when what follows looks like its value (so prose like
@@ -250,13 +265,13 @@ export function parseItemText(raw: string, items: ItemDef[] = []): ParsedItem {
     if (i === 0) {
       // "Name. Weapon (longsword), rare" on one line, or a sheet's attack row "Longsword +1 +7 1d8+5 Slashing Sap".
       const inline = /^([A-Z][^.:]{1,50})[.:]\s+(.+)$/.exec(l);
-      if (inline && (TYPE_LINE.test(inline[2]) || inline[2].length > 40)) {
+      if (inline && (isTypeLine(inline[2]) || inline[2].length > 40)) {
         name = inline[1].trim();
         l = inline[2];
       } else {
         const tokens = l.split(' ');
         const diceAt = tokens.findIndex((t) => /^\d+d\d+/i.test(t));
-        if (diceAt > 0 && !TYPE_LINE.test(l)) {
+        if (diceAt > 0 && !isTypeLine(l)) {
           const atAtk = /^[+-]\d{1,2}$/.test(tokens[diceAt - 1]) && diceAt > 1 ? diceAt - 1 : diceAt;
           if (atAtk < diceAt) attackBonus = Number(tokens[atAtk]);
           name = tokens.slice(0, atAtk).join(' ').replace(/\s+(?:range|reach)?\s*\d+(?:\/\d+)?\s*(?:ft\.?)?$/i, '').trim();
@@ -264,7 +279,7 @@ export function parseItemText(raw: string, items: ItemDef[] = []): ParsedItem {
           rowRest = rowDamage.replace(DICE_PART, ' ');
           return;
         }
-        if (!TYPE_LINE.test(l) && !LABEL_RE.test(l)) {
+        if (!isTypeLine(l) && !LABEL_RE.test(l)) {
           name = l.replace(/[:.]$/, '');
           return;
         }
@@ -378,7 +393,9 @@ export function parseItemText(raw: string, items: ItemDef[] = []): ParsedItem {
   if (r.def) found.push(`Matches ${itemName(r.def)} (${r.def.source ?? 'rules'})`);
   if (Number.isFinite(weight)) found.push(`${weight} lb`);
   if (description) found.push('Description');
-  return { kind: 'item', name, item, rarity, attunement, text, found, check };
+  const typeWord = (typeLine as RegExpExecArray | null)?.[1];
+  const category = typeWord ? typeWord.charAt(0).toUpperCase() + typeWord.slice(1).toLowerCase() : undefined;
+  return { kind: 'item', name, item, rarity, attunement, text, found, check, ...(category ? { category } : {}) };
 }
 
 /** A pasted or document-read item as library content, so it can be picked again later. */
@@ -387,7 +404,7 @@ export function itemDefFromParsed(p: ParsedItem, id: string, source: string): It
     id,
     name: p.name,
     kind: p.rarity ? 'magic' : p.kind === 'weapon' ? 'weapon' : p.kind === 'armor' ? 'armor' : 'gear',
-    category: p.kind === 'weapon' ? 'Weapon' : p.kind === 'armor' ? (p.armor?.shield ? 'Shield' : 'Armor') : p.rarity ? 'Wondrous item' : 'Gear',
+    category: p.kind === 'weapon' ? 'Weapon' : p.kind === 'armor' ? (p.armor?.shield ? 'Shield' : 'Armor') : p.category ?? (p.rarity ? 'Wondrous item' : 'Gear'),
     ...(p.rarity ? { rarity: cap(p.rarity) } : {}),
     ...(p.attunement ? { attunement: true } : {}),
     ...(p.item.weight ? { weight: p.item.weight } : {}),

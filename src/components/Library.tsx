@@ -4,7 +4,7 @@ import { exportPack, looksLikePackFile, packFrom, useLibrary, type Pack } from '
 import { downloadText } from '../state/storage';
 import { contentCounts, looksLikeRulesJson, readRulesDocument, readRulesJson, RULES_AI_PROMPT, type ReadResult } from '../systems/dnd5e/rulesdoc';
 import { RulesText } from './RulesText';
-import { Check, ConfirmButton, Dialog } from './ui';
+import { Check, ConfirmButton, Dialog, Panel } from './ui';
 
 const ACCEPT = '.pdf,.docx,.odt,.txt,.md,.markdown,.html,.htm,.rtf,.json,application/pdf,text/*,application/json';
 
@@ -27,10 +27,10 @@ function countsText(c: ReturnType<typeof contentCounts>, sections?: number): str
  * Level up, the spell list and the companion list. Everything is also readable and
  * searchable here. Stored on this device; included in backups.
  */
-export function LibraryDialog({ onClose }: { onClose: () => void }) {
+export function LibraryDialog({ onClose, start = 'packs', pack = null }: { onClose: () => void; start?: 'packs' | 'add' | 'read'; pack?: string | null }) {
   const lib = useLibrary();
-  const [mode, setMode] = useState<'packs' | 'add' | 'read'>('packs');
-  const [readPack, setReadPack] = useState<string | null>(null);
+  const [mode, setMode] = useState<'packs' | 'add' | 'read'>(start);
+  const [readPack, setReadPack] = useState<string | null>(pack);
   const packs = lib.packs ?? [];
   return (
     <Dialog title="Rules library" onClose={onClose}>
@@ -334,5 +334,53 @@ function ReadRules({ packs, initialPack }: { packs: Pack[]; initialPack: string 
         </nav>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Your books, on the Library page: sourcebooks, supplements, a friend's homebrew, an old
+ * edition's book, as PDF, Word or text. What's laid out the way D&D books lay things out joins
+ * the rules on your sheet; all of it can be read and searched.
+ */
+export function BooksPanel() {
+  const lib = useLibrary();
+  const [open, setOpen] = useState<{ start: 'packs' | 'add' | 'read'; pack: string | null } | null>(null);
+  const packs = lib.packs ?? [];
+  return (
+    <Panel
+      title="Your books"
+      tab="library"
+      actions={
+        <button type="button" className="btn small" onClick={() => setOpen({ start: 'add', pack: null })}>
+          Add a book
+        </button>
+      }
+    >
+      <p className="hint" style={{ marginTop: 0 }}>
+        Sourcebooks, supplements, a friend’s homebrew, an older edition’s book: a PDF, Word or text file. Spells, monsters, magic items, feats and classes laid out the way D&amp;D books
+        lay them out join the rules on your sheet (Add a spell, Add equipment, companions, Level up); everything else is kept to read and search. A scanned book needs its text first
+        (a PDF with selectable text).
+      </p>
+      {lib.packs === null && <p className="hint">Opening your library…</p>}
+      {packs.map((p) => (
+        <div key={p.id} className="item" style={{ padding: '8px 10px', display: 'grid', gap: 4 }}>
+          <span>
+            <b>{p.name}</b> <small className="hint">{countsText(contentCounts(p.content), p.sections.length)}</small>
+          </span>
+          <span className="row">
+            <button type="button" className="btn small" disabled={!p.sections.length} onClick={() => setOpen({ start: 'read', pack: p.id })}>
+              Read &amp; search
+            </button>
+            <Check label="Use on my sheet" id={`book-on-${p.id}`} checked={p.enabled} onChange={(b) => void lib.save({ ...p, enabled: b })} />
+          </span>
+        </div>
+      ))}
+      {packs.length > 0 && (
+        <button type="button" className="btn small ghost" onClick={() => setOpen({ start: 'packs', pack: null })}>
+          Manage books
+        </button>
+      )}
+      {open && <LibraryDialog start={open.start} pack={open.pack} onClose={() => setOpen(null)} />}
+    </Panel>
   );
 }

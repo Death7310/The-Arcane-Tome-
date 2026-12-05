@@ -134,6 +134,8 @@ export interface Spell {
   scaling: Scaling;
   /** Overrides the character's spellcasting ability for this spell (racial spells). */
   abilityOverride: Ability | null;
+  /** Cast from an item with its own save DC (a Wand of Fireballs' 15): used instead of yours. Not saved. */
+  dcOverride?: number;
   /**
    * What gives you the spell: a class id ("ranger", "warlock"), "feat:Shadow-Touched", or ""
    * when it isn't set. A class's spells use that class's spellcasting ability.
@@ -302,6 +304,122 @@ export interface Item {
   notes: string;
   /** Its rules text (from the item list, a pasted stat block or an imported sheet). */
   description?: string;
+  /** Its charges (a wand's 7), how many are spent, and how they come back ("1d6 + 1" at dawn). */
+  charges?: ItemCharges | null;
+  /** What it can do, each a button: an attack, a save, a heal, a spell cast from it, damage on a hit. */
+  powers?: ItemPower[];
+  /** The weapon in Attacks this item is (a magic weapon), whose hits its powers add to. */
+  weaponId?: string;
+}
+
+/** When something comes back: at dawn (with a Long Rest, or by hand), on a Long Rest, a Short Rest, or never. */
+export type Recharge = 'dawn' | 'long' | 'short' | 'none';
+
+export interface ItemCharges {
+  max: number;
+  used: number;
+  /** What comes back: dice ("1d6 + 1"), a number, or "all". */
+  regain: string;
+  when: Recharge;
+}
+
+/**
+ * One thing an item does, as a button.
+ * - roll: an attack roll, a saving throw or plain dice (damage, healing, anything else);
+ * - spell: casts a spell from it (Wand of Magic Missiles), with your spellcasting or its own DC;
+ * - hit: extra damage offered on your weapon hits (Dragon Slayer against a Dragon);
+ * - toggle: on or off; while on, its damage joins every hit with the weapon (Flame Tongue ablaze).
+ */
+export interface ItemPower {
+  id: string;
+  name: string;
+  kind: 'roll' | 'spell' | 'hit' | 'toggle';
+  /** What using it takes. */
+  castingTime: CastingTime;
+  /** Charges spent each use (0: none). */
+  cost: number;
+  /** Its own uses, when it has some apart from the charges ("can't be used again until the next dawn"). */
+  uses: { max: number; used: number; when: Recharge } | null;
+  /** roll: an attack (to hit: a number or formula like "{SPELLATK}"), or a save (ability and DC). */
+  attack: 'melee' | 'ranged' | null;
+  toHit: string;
+  save: Ability | null;
+  dc: string;
+  half: boolean;
+  /** Dice (tokens allowed), and what they are. */
+  dice: string;
+  damageType: string;
+  rollKind: 'damage' | 'healing' | 'other';
+  /** spell: which, at what level; with perCharge, each charge past the first raises it a level (up to maxCost charges). */
+  spell: string;
+  level: number;
+  perCharge: boolean;
+  maxCost: number;
+  /** hit and toggle: the weapon it adds to ("" for any of yours). toggle: whether it's on. */
+  weaponId: string;
+  active: boolean;
+  /** Using it uses the item up (a potion drunk, a scroll read): one fewer. */
+  consumes: boolean;
+  text: string;
+}
+
+export function blankItemPower(partial: Partial<ItemPower> = {}): ItemPower {
+  return {
+    id: uid(),
+    name: 'New power',
+    kind: 'roll',
+    castingTime: 'action',
+    cost: 0,
+    uses: null,
+    attack: null,
+    toHit: '',
+    save: null,
+    dc: '',
+    half: false,
+    dice: '',
+    damageType: '',
+    rollKind: 'damage',
+    spell: '',
+    level: 1,
+    perCharge: false,
+    maxCost: 0,
+    weaponId: '',
+    active: false,
+    consumes: false,
+    text: '',
+    ...partial,
+  };
+}
+
+const RECHARGES: Recharge[] = ['dawn', 'long', 'short', 'none'];
+
+/** An item from a save, its charges and powers checked. */
+export function readItem(raw: Partial<Item>): Item {
+  const ch = raw.charges;
+  const num = (n: unknown, d = 0) => (typeof n === 'number' && Number.isFinite(n) ? n : d);
+  const charges: ItemCharges | null =
+    ch && typeof ch === 'object' && num(ch.max) > 0
+      ? { max: Math.round(num(ch.max)), used: Math.max(0, Math.min(Math.round(num(ch.max)), Math.round(num(ch.used)))), regain: typeof ch.regain === 'string' ? ch.regain : '', when: RECHARGES.includes(ch.when as Recharge) ? (ch.when as Recharge) : 'none' }
+      : null;
+  const powers = Array.isArray(raw.powers)
+    ? raw.powers
+        .filter((p) => p && typeof p === 'object')
+        .map((p) => {
+          const x = blankItemPower(p);
+          if (!['roll', 'spell', 'hit', 'toggle'].includes(x.kind)) x.kind = 'roll';
+          const u = x.uses;
+          x.uses = u && typeof u === 'object' && num(u.max) > 0 ? { max: Math.round(num(u.max)), used: Math.max(0, Math.round(num(u.used))), when: RECHARGES.includes(u.when) ? u.when : 'none' } : null;
+          x.cost = Math.max(0, Math.round(num(x.cost)));
+          x.level = Math.max(0, Math.min(9, Math.round(num(x.level, 1))));
+          return x;
+        })
+    : [];
+  return {
+    ...{ id: uid(), name: '', qty: 1, weight: 0, notes: '' },
+    ...raw,
+    charges,
+    powers,
+  } as Item;
 }
 
 /** A die or roll the player saved on the Dice page: a formula like "3d6+{DEX}", or a die with its own labelled faces. */
@@ -857,7 +975,7 @@ export function normalizeCharacter(raw: unknown): Character {
       ? c.tiles.filter((t) => t && typeof t.id === 'string').map((t) => blankTile({ ...t, entries: Array.isArray(t.entries) ? t.entries.map((e) => blankTileEntry(e?.kind ?? 'note', e)) : [] }))
       : [],
     languageNotes: c.languageNotes && typeof c.languageNotes === 'object' && !Array.isArray(c.languageNotes) ? Object.fromEntries(Object.entries(c.languageNotes).filter(([, v]) => typeof v === 'string')) : {},
-    inventory: Array.isArray(c.inventory) ? c.inventory.map((i): Item => ({ ...{ id: uid(), name: '', qty: 1, weight: 0, notes: '' }, ...(i as Partial<Item>) })) : [],
+    inventory: Array.isArray(c.inventory) ? c.inventory.map((i) => readItem(i as Partial<Item>)) : [],
   };
   while (merged.spellcasting.slotsUsed.length < 9) merged.spellcasting.slotsUsed.push(0);
   // A spell's creature from before durations were kept takes its spell's, from your spells.

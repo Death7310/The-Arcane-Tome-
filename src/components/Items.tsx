@@ -2,6 +2,7 @@
 // paste a weapon's or item's stat block and have its damage, properties, bonus and
 // description land in the right fields.
 
+import { stripConditional, withPowers } from '../systems/dnd5e/itempowers';
 import { useMemo, useState } from 'react';
 import { useChar } from '../state/character';
 import { useCatalog } from '../state/catalog';
@@ -87,11 +88,19 @@ export function AddItemDialog({ mode, onClose, start = 'list', companionId }: { 
   }, [items, q, kind, source]);
 
   const done = (what: string) => setAdded(`${what} added${comp ? ` to ${comp.name}` : ''}.`);
-  const addWeapon = (w: Weapon, inv?: Omit<Item, 'id'>) =>
+  // What an item does, from its text: its charges and powers (a wand's spell, a sword's flames).
+  const spellLevel = (n: string) => cat?.spells.find((s) => s.name.toLowerCase() === n.toLowerCase())?.level;
+  const powered = (inv: Omit<Item, 'id'>, def?: ItemDef) => withPowers(inv, { category: def?.category, charges: def?.charges, spellLevel });
+  const addWeapon = (w: Weapon, inv?: Omit<Item, 'id'>, def?: ItemDef) =>
     update((d) => {
       const h = holder(d);
-      h.weapons.push({ ...w, id: uid() });
-      if (inv && mode === 'any') addToInventory(h, inv);
+      const id = uid();
+      const p = inv && !comp ? powered(inv, def) : null;
+      // Damage its text makes conditional (Flame Tongue's fire while ablaze) is a power, not every hit's.
+      h.weapons.push({ ...(p ? stripConditional(w, p.conditional) : w), id });
+      // A magic weapon that does things keeps an item (with its powers) linked to it, even when added from Attacks.
+      const hasPowers = !!p && (!!p.item.charges || (p.item.powers?.length ?? 0) > 0);
+      if (inv && (mode === 'any' || hasPowers)) addToInventory(h, { ...(p ? p.item : inv), ...(hasPowers ? { weaponId: id } : {}) });
     });
 
   /** Adds what a pasted stat block was read into: a weapon to Attacks, the rest to the inventory. */
@@ -99,7 +108,7 @@ export function AddItemDialog({ mode, onClose, start = 'list', companionId }: { 
     if (p.weapon) addWeapon(p.weapon, p.item);
     else
       update((d) => {
-        addToInventory(holder(d), p.item);
+        addToInventory(holder(d), comp ? p.item : powered(p.item).item);
         if (wearIt && p.armor) putOn(d, p.armor);
       });
     done(p.name);
@@ -118,10 +127,10 @@ export function AddItemDialog({ mode, onClose, start = 'list', companionId }: { 
     if (!r.def) r.def = def.kind === 'weapon' || def.kind === 'armor' ? undefined : def;
     const w = isWeaponDef(def) ? weaponFromResolved(r) : null;
     const inv = inventoryFromResolved(r, items);
-    if (w) addWeapon(w, inv);
+    if (w) addWeapon(w, inv, def);
     else
       update((d) => {
-        addToInventory(holder(d), inv);
+        addToInventory(holder(d), comp ? inv : powered(inv, def).item);
         const armor = wearIt ? armorFromResolved(r) : null;
         if (armor) putOn(d, armor);
       });

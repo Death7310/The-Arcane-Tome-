@@ -955,3 +955,14 @@ button.stat:hover { border-color: var(--gilt); }
 .summon-state.here .summon-toggle .dot { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
 .companion.gone > .comp-head, .companion.gone > .comp-hpbar { opacity: 0.55; }
 .companion.gone .summon-toggle { color: var(--muted); }
+
+/* Items that do things: their charges and power buttons. */
+.item-card { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+.item-charges { gap: 6px; align-items: center; }
+.item-charges .pips { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.item-charges .pips { color: var(--gold, currentColor); margin: 0; }
+.item-charges .pips i { width: 9px; height: 9px; }
+.item-power { gap: 6px; align-items: center; }
+.cast.toggle.on { box-shadow: 0 0 0 2px color-mix(in srgb, var(--good) 70%, transparent); }
+.item-hit { display: block; }
+.inv-charges { white-space: nowrap; font-variant-numeric: tabular-nums; }

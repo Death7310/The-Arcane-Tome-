@@ -9,11 +9,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { describe, isValid, naturalD20, rollDie, safeRoll, withModifier, type RollResult } from '../engine/dice';
 import { centerOf, fx, perform, performAction, sound, throwPhases, weaponLook, type DicePhase, type StrikeLook, type Verdict } from '../fx';
 import type { ActionMotion, Element as FxElement, Outcome, Point } from '../fx/types';
-import { ABILITY_NAMES, classById, STANDARD_ACTIONS, type Ability, type StandardActionId } from '../systems/dnd5e/data';
-import { emptyTurn, uid, type BattleWho, type CastingTime, type Enemy, type Character, type Companion, type CompanionAction, type CustomDie, type Feature, type RolledDamage, type Spell, type Weapon } from '../systems/dnd5e/model';
+import { ABILITY_NAMES, classById, STANDARD_ACTIONS, type Ability, type DamageType, type StandardActionId } from '../systems/dnd5e/data';
+import { emptyTurn, uid, type BattleWho, type CastingTime, type Enemy, type Character, type Companion, type CompanionAction, type CustomDie, type Feature, type Item, type ItemPower, type RolledDamage, type Spell, type Weapon } from '../systems/dnd5e/model';
+import { evalFormula } from '../systems/dnd5e/formula';
 import { allyWho, companionWho, damageTypeOf, enemyWho, inBattle, logEvent, retarget, saveIn, settlePlan, settleRoll, withDamage, youWho, type Answer } from '../systems/dnd5e/battle';
-import { actionDice, actionExtra, actionHeal, actionMore, actionType, compEval, compMaxHp, compMod, companionAc, companionWeaponAttack, compWeaponAbility, goneAtZero, isHere, passTime, roundsText, summonsOf, timeText } from '../systems/dnd5e/companion';
+import { actionDice, actionExtra, actionHeal, actionMore, actionType, compEval, compMaxHp, compMod, companionAc, companionWeaponAttack, compWeaponAbility, goneAtZero, isHere, passTime, roundsText, summonsOf, tidyDice, timeText } from '../systems/dnd5e/companion';
 import { castSummon } from '../systems/dnd5e/summon';
+import { activeDamage, blockedBy, costAt, lastChargeRoll, powerWeapon, rechargeItems, spendPower } from '../systems/dnd5e/itempowers';
 import { summonedCreature } from '../systems/dnd5e/spellimport';
 import { attackAgainst, autoFailsSave, concentrationDc, damageTo, endConcentration, hurt, knownAc, learnAc, markDamage, markFromSpell, targetOf } from '../systems/dnd5e/enemies';
 import type { CreatureDef } from '../systems/dnd5e/srd';
@@ -76,7 +78,7 @@ export interface RollEntry {
    * critical hit (the extra dice double), who attacked (a companion can't boost its own hit),
    * and which reactions were already added ("companionId:actionId").
    */
-  boost?: { crit: boolean; attacker: string; used: string[] };
+  boost?: { crit: boolean; attacker: string; used: string[]; weapon?: string };
   /** Damage taken while concentrating: the save to keep the spell going, until it's rolled. */
   concentration?: { dc: number; spell: string; done: boolean };
   /** A saving throw in a battle, until you say whether it was made (for the battle's stats). */
@@ -129,13 +131,14 @@ export type LoggedAction =
   | { kind: 'save'; by: BattleWho | null; who: BattleWho; ability: Ability; made: boolean; concentration: boolean; dc: number | null; what: string }
   | { kind: 'damage'; by: BattleWho; target: BattleWho; amount: number; type: string; what: string; save: 'none' | 'failed' | 'saved' | 'unknown'; half: boolean; ability: Ability };
 
-export type SlotChoice = { kind: 'slot'; level: number } | { kind: 'pact'; level: number } | { kind: 'points'; level: number; cost: number } | { kind: 'free'; level: number };
+export type SlotChoice = { kind: 'slot'; level: number } | { kind: 'pact'; level: number } | { kind: 'points'; level: number; cost: number } | { kind: 'free'; level: number } | { kind: 'item'; level: number; from: string };
 
 /** How a way of casting reads on a button: "2nd-level slot", "Pact slot (1st)", "3rd level · 5 points". */
 export function choiceLabel(ch: SlotChoice): string {
   if (ch.kind === 'pact') return `Pact slot (${ordinal(ch.level)})`;
   if (ch.kind === 'points') return `${ordinal(ch.level)} level · ${ch.cost} points`;
   if (ch.kind === 'free') return 'Without a slot';
+  if (ch.kind === 'item') return `From ${ch.from} (${ordinal(ch.level)})`;
   return `${ordinal(ch.level)}-level slot`;
 }
 
@@ -559,6 +562,9 @@ export function useTableState(char: Character, update: Update) {
       const extra = light ? lightExtraDamageBonus(c, w) : null;
       const dmgBonus = extra ? extra.bonus : mod + w.magicBonus;
       const damage = w.damage.map((d, i) => ({ ...d, known: i === 0 ? [...(extra && !extra.addsMod ? [] : [{ label: ABBR(ability), value: mod }]), { label: 'MAGIC', value: w.magicBonus }] : [] }));
+      // An item's power that's on (Flame Tongue ablaze) joins every hit with this weapon.
+      const lit = activeDamage(c, w);
+      for (const { power } of lit) damage.push({ dice: tidyDice(resolveTokens(power.dice, c)), type: (power.damageType || w.damage[0]?.type || 'force') as DamageType, known: [] });
       const element = (w.damage[0]?.type ?? 'bludgeoning') as FxElement;
       const res = attackOnce(weaponAttack(c, w), mode, damage, dmgBonus, { orb: false }, vs);
       const warn = actingWarning();
@@ -604,10 +610,10 @@ export function useTableState(char: Character, update: Update) {
           const at = noteAttack(vs, res, w.name, 'you', '', youWho(charRef.current));
           push({
             title: vs ? `${w.name} → ${vs.name}` : w.name,
-            subtitle: [warn, ...turnNotes, mode.note, w.mastery ? `Mastery: ${w.mastery}` : ''].filter(Boolean).join(' · ') || undefined,
+            subtitle: [warn, ...turnNotes, ...lit.map((x) => `${x.item.name}: ${x.power.name} (+${x.power.dice}${x.power.damageType ? ` ${x.power.damageType}` : ''})`), mode.note, w.mastery ? `Mastery: ${w.mastery}` : ''].filter(Boolean).join(' · ') || undefined,
             lines: at ? [...res.lines, ...at.lines] : res.lines,
             element,
-            ...(res.outcome !== 'miss' ? { boost: { crit: res.outcome === 'crit', attacker: '', used: [] } } : {}),
+            ...(res.outcome !== 'miss' ? { boost: { crit: res.outcome === 'crit', attacker: '', used: [], weapon: w.id } } : {}),
             ...(at ? { targets: [at.target] } : {}),
           });
         },
@@ -867,6 +873,193 @@ export function useTableState(char: Character, update: Update) {
   );
 
   /**
+   * An item's power added to your hit (Dragon Slayer against a Dragon, a charge for more): its
+   * dice (doubled on a critical hit) join the hit's damage, and its charge or use is spent.
+   */
+  const itemHit = useCallback(
+    (entryId: number, item: Item, power: ItemPower, originEl?: Element | null) => {
+      const c = charRef.current;
+      const entry = logRef.current.find((e) => e.id === entryId);
+      const key = `item:${item.id}:${power.id}`;
+      const live = c.inventory.find((x) => x.id === item.id);
+      const p = live?.powers?.find((x) => x.id === power.id);
+      if (!entry?.boost || entry.boost.used.includes(key) || !live || !p) return;
+      const blocked = blockedBy(live, p);
+      if (blocked) return;
+      const weapon = c.weapons.find((w) => w.id === entry.boost!.weapon);
+      const type = p.damageType || weapon?.damage[0]?.type || 'force';
+      const r = safeRoll(tidyDice(resolveTokens(p.dice, c)), { critical: entry.boost.crit });
+      const dealt = Math.max(0, r.total);
+      update((d) => void spendPower(d, live.id, p.id));
+      const left = live.charges && costAt(p) ? `${live.charges.max - live.charges.used - costAt(p)} charges left` : '';
+      const line: RollLine = {
+        label: `${live.name}: ${p.name} (${capital(type)})`,
+        total: dealt,
+        detail: [describe(r), entry.boost.crit && !r.unreadable ? 'dice doubled for the critical hit' : '', left].filter(Boolean).join(' · '),
+        kind: 'damage',
+      };
+      const t = entry.targets?.[0];
+      const piece: DamagePiece = { amount: dealt, type, what: `${live.name}: ${p.name}`, who: 'you', name: '' };
+      const lines = [...entry.lines, line];
+      if (t) for (const en of t.enemies) if (en.state === 'hit') lines.push({ label: 'Damage dealt', total: 0, text: '✓', detail: applyPieces(en.id, [piece], t.key), kind: 'info' });
+      const en0 = t?.enemies[0];
+      update((d) => void logEvent(d, withDamage(d, { kind: 'damage', by: youWho(d), target: en0 ? enemyWho(en0) : null, what: piece.what, ...(en0?.state === 'pending' ? { result: 'unknown' as const } : {}), pieces: [piece], roll: t?.key ?? uid() })));
+      const next: RollEntry = { ...entry, lines, boost: { ...entry.boost, used: [...entry.boost.used, key] }, ...(t && entry.targets ? { targets: [{ ...t, pieces: [...t.pieces, piece] }, ...entry.targets.slice(1)] } : {}) };
+      setLog((l) => l.map((e) => (e.id === entryId ? next : e)));
+      setLatest(next);
+      const from = centerOf(originEl);
+      perform({ element: type as FxElement, shape: 'burst', from, to: fx.defaultTarget(from), power: 0, outcome: 'hit', label: `+${dealt} ${type}` });
+    },
+    [update],
+  );
+
+  /** Its last charge spent: the d20 some items roll to see if they're destroyed. */
+  const lastChargeLine = (item: Item, p: ItemPower, level?: number): RollLine[] => {
+    const left = item.charges ? item.charges.max - item.charges.used - costAt(p, level) : 1;
+    if (!item.charges || costAt(p, level) <= 0 || left > 0 || !lastChargeRoll(item)) return [];
+    const r = safeRoll('1d20');
+    return [{ label: 'Last charge: d20', total: r.total, detail: r.total === 1 ? `A 1: by its text, ${item.name} is destroyed.` : `${r.total}: it survives.`, kind: 'info' }];
+  };
+
+  /**
+   * One of an item's powers, as a button: an attack roll, a saving throw (with its damage), a heal
+   * or plain dice. Its charges or use are spent, a potion is drunk; it takes its action.
+   */
+  const itemUse = useCallback(
+    (item: Item, power: ItemPower, originEl?: Element | null) => {
+      const c = charRef.current;
+      const live = c.inventory.find((x) => x.id === item.id) ?? item;
+      const p = live.powers?.find((x) => x.id === power.id) ?? power;
+      const title = `${live.name}: ${p.name}`;
+      const blocked = blockedBy(live, p);
+      if (blocked) {
+        push({ title, lines: [{ label: 'Can’t use it now', total: 0, detail: blocked, kind: 'info' }] });
+        return;
+      }
+      const warn = p.castingTime === 'other' ? '' : actingWarning();
+      spendTime(p.castingTime);
+      const tail = lastChargeLine(live, p);
+      const left = live.charges && costAt(p) ? `${costAt(p)} charge${costAt(p) === 1 ? '' : 's'} spent, ${live.charges.max - live.charges.used - costAt(p)} left` : '';
+      update((d) => void spendPower(d, live.id, p.id));
+      const subtitle = [warn, left, p.consumes ? `${live.name} used up` : ''].filter(Boolean).join(' · ') || undefined;
+      const from = centerOf(originEl);
+      const type = p.damageType || 'force';
+      const element = (p.rollKind === 'healing' ? 'healing' : type) as FxElement;
+      const dice = p.dice.trim() ? tidyDice(resolveTokens(p.dice, c)) : '';
+      const damage = dice && isValid(dice) && p.rollKind === 'damage' ? [{ dice, type: type as DamageType, known: [] as Part[] }] : [];
+      if (p.attack) {
+        const toHit = evalFormula(p.toHit || '{SPELLATK}', c) ?? 0;
+        const vs = vsTarget(c, p.attack === 'ranged', true);
+        const mode = modeFor({ type: 'attack' }, vs);
+        const res = attackOnce({ total: toHit, parts: [{ label: 'Attack bonus', value: toHit }] }, mode, damage, 0, { orb: false }, vs);
+        const to = fx.defaultTarget(from);
+        const phases = [phaseOf([res.attackRow])];
+        if (res.hits.length) phases.push(phaseOf([counted(res.hits, res.dealt, type, undefined, res.outcome === 'crit')]));
+        stage(
+          phases,
+          from,
+          () => {
+            perform({ element, shape: p.attack === 'ranged' ? 'bolt' : 'touch', from: p.attack === 'ranged' ? from : to, to, power: 0, outcome: res.outcome, label: label(res.outcome, res.dealt, '') });
+            const at = noteAttack(vs, res, title, 'you', '', youWho(charRef.current));
+            push({ title: vs ? `${title} → ${vs.name}` : title, subtitle, lines: [...res.lines, ...(at ? at.lines : []), ...tail], element, ...(at ? { targets: [at.target] } : {}) });
+          },
+          { element, headline: 'CRITICAL!' },
+          { look: 'orb', element },
+        );
+        return;
+      }
+      const lines: RollLine[] = [];
+      let verdict: Verdict | undefined;
+      const dc = p.save ? evalFormula(p.dc, c) : null;
+      if (p.save) {
+        lines.push({ label: `${ABILITY_NAMES[p.save]} save`, total: dc ?? 0, detail: dc === null ? 'Set this power’s DC to see it here.' : `DC ${dc}${dice ? (p.half ? ' · half damage on a success' : ' · no damage on a success') : ''}`, kind: 'info' });
+        if (dc !== null) verdict = { text: `DC ${dc}`, tone: 'info', note: `${ABBR(p.save)} save` };
+      }
+      if (!dice || !isValid(dice)) {
+        push({ title, subtitle, lines: [...(lines.length ? lines : [{ label: 'Used', total: 0, detail: p.text || p.name, kind: 'info' as const }]), ...tail], element });
+        return;
+      }
+      const r = safeRoll(dice);
+      const amount = Math.max(0, r.total);
+      const healing = p.rollKind === 'healing';
+      lines.push({ label: healing ? 'Healing' : p.rollKind === 'damage' ? `${capital(type)} damage` : 'Result', total: amount, detail: describe(r), kind: healing ? 'healing' : p.rollKind === 'damage' ? 'damage' : 'dice' });
+      const effect = p.rollKind === 'damage' && inBattle(c) ? noteEffect([{ amount, type, what: title, who: 'you', name: '' }], title, youWho(c), p.save ? { ability: p.save, dc, half: p.half } : null) : null;
+      stage(
+        [phaseOf([counted([{ r, known: [], element, orb: true }], amount, healing ? 'healing' : type, verdict)])],
+        from,
+        () => {
+          perform({ element, shape: healing ? 'aura' : /line|bolt/i.test(p.text) ? 'bolt' : 'burst', from, to: healing ? undefined : fx.defaultTarget(from), power: 1, outcome: 'hit', label: healing ? `+${amount}` : `${amount} ${type}` });
+          push({ title: effect ? `${title} → ${effect.enemies[0].name}` : title, subtitle, lines: [...lines, ...tail], element, ...(healing ? { healing: amount } : {}), ...(effect ? { targets: [effect] } : {}) });
+        },
+        {},
+        { look: 'orb', element },
+      );
+    },
+    [push, update, spendTime, modeFor],
+  );
+
+  /** A spell cast from an item (a wand's Fireball): your spellcasting, or the item's own DC; its charges spent. */
+  const itemSpell = useCallback(
+    (item: Item, power: ItemPower, spell: Spell, level: number, originEl?: Element | null) => {
+      const c = charRef.current;
+      const live = c.inventory.find((x) => x.id === item.id) ?? item;
+      const p = live.powers?.find((x) => x.id === power.id) ?? power;
+      const blocked = blockedBy(live, p, level);
+      if (blocked) {
+        push({ title: `${live.name}: ${p.name}`, lines: [{ label: 'Can’t use it now', total: 0, detail: blocked, kind: 'info' }] });
+        return;
+      }
+      const tail = lastChargeLine(live, p, level);
+      update((d) => void spendPower(d, live.id, p.id, level));
+      const dc = Number(p.dc);
+      cast({ ...spell, ...(Number.isFinite(dc) && dc > 0 ? { dcOverride: dc } : {}) }, { kind: 'item', level, from: live.name }, originEl, undefined);
+      if (tail.length) push({ title: `${live.name}: last charge`, lines: tail });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [push, update],
+  );
+
+  /** Turning a power on or off (Flame Tongue's flames): it takes its action to turn on. */
+  const itemToggle = useCallback(
+    (item: Item, power: ItemPower) => {
+      const c = charRef.current;
+      const live = c.inventory.find((x) => x.id === item.id);
+      const p = live?.powers?.find((x) => x.id === power.id);
+      if (!live || !p) return;
+      const on = !p.active;
+      if (on) spendTime(p.castingTime);
+      update((d) => {
+        const x = d.inventory.find((y) => y.id === live.id)?.powers?.find((y) => y.id === p.id);
+        if (x) x.active = on;
+      });
+      push({ title: `${live.name}: ${p.name} ${on ? 'on' : 'off'}`, lines: [{ label: on ? 'On' : 'Off', total: 0, detail: on ? `Your hits${powerWeapon(live, p) ? ` with ${c.weapons.find((w) => w.id === powerWeapon(live, p))?.name ?? 'it'}` : ''} deal an extra ${p.dice}${p.damageType ? ` ${p.damageType}` : ''} damage.` : 'Its extra damage stops.', kind: 'info' }] });
+    },
+    [push, update, spendTime],
+  );
+
+  /** Dawn, without a Long Rest: an item's dawn charges and uses come back now. */
+  const itemDawn = useCallback(
+    (itemId: string) => {
+      const c = charRef.current;
+      const one = { ...c, inventory: c.inventory.filter((x) => x.id === itemId) };
+      const draft = structuredClone(one);
+      const rolled: number[] = [];
+      const lines = rechargeItems(draft, 'dawn', (dice) => {
+        const n = Math.max(0, safeRoll(dice).total);
+        rolled.push(n);
+        return n;
+      });
+      let k = 0;
+      update((d) => {
+        const item = d.inventory.find((x) => x.id === itemId);
+        if (item) rechargeItems({ ...d, inventory: [item] }, 'dawn', () => rolled[k++] ?? 0);
+      });
+      push({ title: 'Dawn', lines: [{ label: 'Recharged', total: 0, detail: lines.join(' ') || 'Nothing to regain.', kind: 'info' }] });
+    },
+    [push, update],
+  );
+
+  /**
    * The DM's answer to an attack at an enemy whose AC you don't know: a hit lands the damage
    * (yours, your marks', a companion's reaction), and either way the answer narrows its AC.
    */
@@ -1021,7 +1214,7 @@ export function useTableState(char: Character, update: Update) {
       const vs = chosen[0] && spell.resolution === 'attack' ? vsFor(chosen[0], !touch, true) : undefined;
       const targets: RollTarget[] = [];
       const targetLines: RollLine[] = [];
-      const slotLevel = choice.kind === 'free' && spell.level > 0 ? spell.level : choice.level;
+      const slotLevel = choice.kind === 'free' && spell.level > 0 ? spell.level : Math.max(choice.level, spell.level);
       const plan = planSpell(c, spell, slotLevel);
       const from = centerOf(originEl);
       const selfCentred = /^self/i.test(spell.range) && (spell.shape === 'burst' || spell.shape === 'aura');
@@ -1044,7 +1237,9 @@ export function useTableState(char: Character, update: Update) {
           ? 'Cantrip'
           : choice.kind === 'points'
             ? `${ordinal(slotLevel)} level · ${choice.cost} spell points`
-            : `${ordinal(slotLevel)}-level ${choice.kind === 'pact' ? 'pact slot' : choice.kind === 'free' ? '(no slot)' : 'slot'}`;
+            : choice.kind === 'item'
+              ? `${ordinal(slotLevel)} level · from ${choice.from}`
+              : `${ordinal(slotLevel)}-level ${choice.kind === 'pact' ? 'pact slot' : choice.kind === 'free' ? '(no slot)' : 'slot'}`;
       const ability = spellAbility(c, spell);
       const raw = spell.damage.filter((p) => p.dice.trim());
       const damage = plan.damage.map((d, i) => ({ ...d, known: tokenParts(raw[i]?.dice ?? '', c, spell) }));
@@ -1462,8 +1657,17 @@ export function useTableState(char: Character, update: Update) {
       const restRounds = kind === 'long' ? 4800 : 600;
       const longGone = kind === 'long' ? c.companions.filter((k) => isHere(k) && c.spellcasting.concentratingOn && k.origin?.kind === 'spell' && k.origin.name.trim().toLowerCase() === c.spellcasting.concentratingOn.trim().toLowerCase()).map((k) => k.name) : [];
       const ended = passTime(structuredClone(c), restRounds);
+      // Items' charges and uses: rolled once here, applied in the update.
+      const rolled: number[] = [];
+      const recharged = rechargeItems(structuredClone(c), kind, (dice) => {
+        const n = Math.max(0, safeRoll(dice).total);
+        rolled.push(n);
+        return n;
+      });
+      let ri = 0;
       update((d) => {
         passTime(d, restRounds);
+        rechargeItems(d, kind, () => rolled[ri++] ?? 0);
         d.spellcasting.pactUsed = 0;
         d.features.forEach((f) => {
           if (f.recharge === 'short' || (kind === 'long' && f.recharge === 'long')) f.usesSpent = 0;
@@ -1498,6 +1702,7 @@ export function useTableState(char: Character, update: Update) {
             kind: 'info',
           },
           ...endedLines({ effects: ended.effects, summons: [...new Set([...ended.summons, ...longGone])] }),
+          ...(recharged.length ? [{ label: 'Items', total: 0, detail: recharged.join(' '), kind: 'info' as const }] : []),
         ],
       });
     },
@@ -1712,12 +1917,17 @@ export function useTableState(char: Character, update: Update) {
       damageSelf,
       healSelf,
       healCompanion,
+      itemUse,
+      itemSpell,
+      itemToggle,
+      itemHit,
+      itemDawn,
       deathSave,
       spendHitDie,
       rest,
       preview,
     }),
-    [log, note, companionAct, companionTest, companionWeapon, companionNewTurn, boostHit, settleHit, settleSave, rollInitiative, moveRoll, concentrationSave, concentrationCheck, settleSaveCheck, settleOpen, logAction, latest, adv, targetAc, test, freeRoll, rollCustom, attack, cast, slotChoices, useFeature, standardAction, move, newTurn, passTimeBy, damageSelf, healSelf, healCompanion, deathSave, spendHitDie, rest, preview],
+    [log, note, companionAct, companionTest, companionWeapon, companionNewTurn, boostHit, settleHit, settleSave, rollInitiative, moveRoll, concentrationSave, concentrationCheck, settleSaveCheck, settleOpen, logAction, latest, adv, targetAc, test, freeRoll, rollCustom, attack, cast, slotChoices, useFeature, standardAction, move, newTurn, passTimeBy, damageSelf, healSelf, healCompanion, itemUse, itemSpell, itemToggle, itemHit, itemDawn, deathSave, spendHitDie, rest, preview],
   );
 }
 

@@ -9,6 +9,7 @@ import { inventoryWeight, resolveTokens, usesMax } from '../systems/dnd5e/rules'
 import type { FeatDef } from '../systems/dnd5e/srd';
 import { FeatLibraryDialog, featNeedingSpells } from './Feats';
 import { AddItemDialog } from './Items';
+import { ItemPowersEditor } from './ItemPowers';
 import { LanguagesField } from './Languages';
 import { RulesText } from './RulesText';
 import { ConfirmButton, NumField, Panel, Pips, SelectField, TextField } from './ui';
@@ -248,6 +249,11 @@ export function InventoryPanel() {
                 {open === it.id ? '▾' : '▸'}
               </button>
               <input className="input" style={{ flex: 1, minWidth: 0 }} value={it.name} aria-label="Item name" id={`inv-name-${it.id}`} onChange={(e) => update((d) => void (d.inventory[idx].name = e.target.value))} />
+              {(it.charges || (it.powers?.length ?? 0) > 0) && (
+                <span className="hint inv-charges" title="Its charges and powers (▸ to edit; buttons in Combat → Items & powers)">
+                  {it.charges ? `${it.charges.max - it.charges.used}/${it.charges.max}` : '✦'}
+                </span>
+              )}
               <NumField value={it.qty} min={0} ariaLabel="Quantity" id={`inv-qty-${it.id}`} className="ac" onChange={(n) => update((d) => void (d.inventory[idx].qty = n))} />
               <NumField value={it.weight} min={0} step={0.1} ariaLabel="Weight each (lb)" id={`inv-wt-${it.id}`} className="ac" onChange={(n) => update((d) => void (d.inventory[idx].weight = n))} />
               <button type="button" className="btn small ghost icon" aria-label={`Remove ${it.name}`} onClick={() => update((d) => void d.inventory.splice(idx, 1))}>
@@ -258,6 +264,7 @@ export function InventoryPanel() {
               <div className="item-body">
                 {it.description && <RulesText text={it.description} />}
                 <TextField label={it.description ? 'Your notes' : 'Description or notes'} id={`inv-notes-${it.id}`} multiline value={it.notes} onChange={(v) => update((d) => void (d.inventory[idx].notes = v))} />
+                <ItemPowersEditor item={it} />
               </div>
             )}
           </div>
@@ -278,7 +285,7 @@ export function InventoryPanel() {
           Add
         </button>
       </form>
-      <p className="hint" style={{ marginBottom: 0 }}>Columns: name, quantity, weight each (lb). ▸ opens an item’s description and your notes.</p>
+      <p className="hint" style={{ marginBottom: 0 }}>Columns: name, quantity, weight each (lb). ▸ opens an item’s description, your notes, and its charges and powers (buttons in Combat → Items & powers).</p>
     </Panel>
   );
 }

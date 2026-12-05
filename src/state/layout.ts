@@ -22,6 +22,7 @@ export const PANELS = {
   counters: ['counters'],
   turn: ['combat'],
   attacks: ['combat'],
+  items: ['combat'],
   companions: ['combat'],
   skills: ['stats'],
   features: ['stats'],
@@ -31,6 +32,7 @@ export const PANELS = {
   spells: ['magic'],
   compendium: ['library'],
   backgrounds: ['library'],
+  books: ['library'],
   inventory: ['gear'],
   notes: ['gear'],
   languages: ['languages'],
@@ -94,20 +96,20 @@ export const ownTab = (p: Pick<Page, 'id' | 'custom'>): boolean => p.custom || O
 
 const DEFAULT_COLUMNS: PanelKey[][] = [
   ['identity', 'abilities', 'glance', 'languages', 'feats', 'featureLibrary', 'species', 'counters'],
-  ['initiative', 'enemies', 'battle', 'vitals', 'conditions', 'turn', 'attacks', 'companions', 'skills'],
-  ['spells', 'compendium', 'features', 'inventory', 'notes', 'backgrounds'],
+  ['initiative', 'enemies', 'battle', 'vitals', 'conditions', 'turn', 'attacks', 'items', 'companions', 'skills'],
+  ['spells', 'compendium', 'features', 'inventory', 'notes', 'backgrounds', 'books'],
 ];
 
 /** The built-in pages' panels, in phone order. */
 const DEFAULT_PAGE_PANELS: Record<string, PanelKey[]> = {
   stats: ['identity', 'abilities', 'skills', 'features', 'glance'],
-  combat: ['glance', 'initiative', 'vitals', 'conditions', 'turn', 'attacks', 'companions'],
+  combat: ['glance', 'initiative', 'vitals', 'conditions', 'turn', 'attacks', 'items', 'companions'],
   enemies: ['enemies', 'battle'],
   counters: ['counters'],
   magic: ['spells'],
   gear: ['inventory', 'notes'],
   languages: ['languages'],
-  library: ['species', 'compendium', 'feats', 'featureLibrary', 'backgrounds'],
+  library: ['books', 'species', 'compendium', 'feats', 'featureLibrary', 'backgrounds'],
 };
 
 const defaultPages = (): Page[] => BUILT_IN_PAGES.map((p) => ({ id: p.id, name: p.name, panels: [...DEFAULT_PAGE_PANELS[p.id]], custom: false }));
