@@ -352,7 +352,7 @@ function AttackButtons({ c }: { c: Character }) {
     <section>
       <h4>Attack it</h4>
       <div className="comp-actions">
-        {c.weapons.map((w) => (
+        {c.weapons.filter((w) => w.equipped !== false).map((w) => (
           <button key={w.id} type="button" className={`cast el-${w.damage[0]?.type ?? 'bludgeoning'}`} onClick={(e) => t.attack(w, e.currentTarget)}>
             <span>{w.name}</span>
             <small>{signed(weaponAttack(c, w).total)} to hit</small>

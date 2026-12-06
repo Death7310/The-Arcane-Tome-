@@ -10,6 +10,7 @@ import { PagesDialog } from './components/Pages';
 import { TilePanel } from './components/Tiles';
 import { BooksPanel, LibraryDialog } from './components/Library';
 import { ItemPowersPanel } from './components/ItemPowers';
+import { EquipmentPanel } from './components/Equipment';
 import { CharactersDialog, SettingsDialog } from './components/Menus';
 import { AdvChip, ResultCard } from './components/Results';
 import { SpellsPanel } from './components/SpellsPanel';
@@ -65,6 +66,7 @@ const PANEL_VIEWS: Record<PanelId, () => React.JSX.Element> = {
   enemies: EnemiesPanel,
   battle: BattlePanel,
   items: ItemPowersPanel,
+  equipment: EquipmentPanel,
   books: BooksPanel,
   initiative: InitiativePanel,
   counters: CountersPanel,
@@ -94,6 +96,7 @@ const PANEL_NAMES: Record<PanelId, string> = {
   enemies: 'Enemies',
   battle: 'Battle',
   items: 'Items & powers',
+  equipment: 'Equipment',
   books: 'Your books',
   initiative: 'Initiative',
   counters: 'Counters',

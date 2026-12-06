@@ -13,6 +13,8 @@ import { signed } from '../systems/dnd5e/rules';
 import { spellFromDef } from '../systems/dnd5e/spells';
 import { Check, ConfirmButton, NumField, Panel, SelectField, TextField } from './ui';
 import { evalFormula } from '../systems/dnd5e/formula';
+import type { Element } from '../fx/types';
+import { LookPicker } from './Look';
 
 const WHEN: { id: Recharge; name: string }[] = [
   { id: 'dawn', name: 'At dawn (and on a Long Rest)' },
@@ -258,6 +260,14 @@ function PowerEditor({ p, set, weapons, remove }: { p: ItemPower; set: (fn: (x: 
         {p.uses && <NumField label="Uses" id={id('umax')} value={p.uses.max} min={1} onChange={(n) => set((x) => void (x.uses = { ...x.uses!, max: n }))} />}
         <Check label="Using it uses the item up (a potion)" id={id('cons')} checked={p.consumes} onChange={(b) => set((x) => void (x.consumes = b))} />
       </div>
+      {p.kind !== 'spell' && (
+        <LookPicker
+          idBase={id('look')}
+          look={p.fx}
+          usual={{ element: (p.rollKind === 'healing' ? 'healing' : p.damageType || 'force') as Element, shape: p.rollKind === 'healing' ? 'aura' : p.attack === 'ranged' ? 'bolt' : p.attack ? 'touch' : 'burst' }}
+          onChange={(l) => set((x) => void (x.fx = l))}
+        />
+      )}
       <TextField label="What it does" id={id('text')} multiline value={p.text} onChange={(v) => set((x) => void (x.text = v))} />
       <ConfirmButton label="Remove this power" onConfirm={remove} />
     </div>

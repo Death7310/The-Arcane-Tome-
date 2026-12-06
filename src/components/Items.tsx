@@ -3,6 +3,7 @@
 // description land in the right fields.
 
 import { stripConditional, withPowers } from '../systems/dnd5e/itempowers';
+import { bonusesFromText, kindOfCategory } from '../systems/dnd5e/equipment';
 import { useMemo, useState } from 'react';
 import { useChar } from '../state/character';
 import { useCatalog } from '../state/catalog';
@@ -90,17 +91,23 @@ export function AddItemDialog({ mode, onClose, start = 'list', companionId }: { 
   const done = (what: string) => setAdded(`${what} added${comp ? ` to ${comp.name}` : ''}.`);
   // What an item does, from its text: its charges and powers (a wand's spell, a sword's flames).
   const spellLevel = (n: string) => cat?.spells.find((s) => s.name.toLowerCase() === n.toLowerCase())?.level;
-  const powered = (inv: Omit<Item, 'id'>, def?: ItemDef) => withPowers(inv, { category: def?.category, charges: def?.charges, spellLevel });
+  const powered = (inv: Omit<Item, 'id'>, def?: ItemDef, extra: Partial<Item> = {}) => {
+    const p = withPowers(inv, { category: def?.category, charges: def?.charges, spellLevel });
+    // What it is, for the Equipment page: worn or held, needing attunement, its bonuses (a Ring of Protection's +1).
+    const bonuses = bonusesFromText(inv.description ?? '', inv.name);
+    const kind = extra.kind ?? (def ? (def.kind === 'weapon' || def.weapon || def.template?.applies === 'weapon' ? 'weapon' : def.kind === 'armor' || def.armor || def.template?.applies ? (def.armor?.category === 'shield' || def.template?.applies === 'shield' ? 'shield' : 'armor') : kindOfCategory(def.category)) : undefined);
+    return { ...p, item: { ...p.item, ...(kind ? { kind } : {}), ...(def?.attunement ? { attunement: true } : {}), ...(def?.rarity ? { rarity: def.rarity } : {}), ...(bonuses ? { bonuses } : {}), ...extra } };
+  };
   const addWeapon = (w: Weapon, inv?: Omit<Item, 'id'>, def?: ItemDef) =>
     update((d) => {
       const h = holder(d);
       const id = uid();
-      const p = inv && !comp ? powered(inv, def) : null;
+      const p = inv && !comp ? powered(inv, def, { kind: 'weapon', equipped: true }) : null;
       // Damage its text makes conditional (Flame Tongue's fire while ablaze) is a power, not every hit's.
       h.weapons.push({ ...(p ? stripConditional(w, p.conditional) : w), id });
       // A magic weapon that does things keeps an item (with its powers) linked to it, even when added from Attacks.
-      const hasPowers = !!p && (!!p.item.charges || (p.item.powers?.length ?? 0) > 0);
-      if (inv && (mode === 'any' || hasPowers)) addToInventory(h, { ...(p ? p.item : inv), ...(hasPowers ? { weaponId: id } : {}) });
+      const hasPowers = !!p && (!!p.item.charges || (p.item.powers?.length ?? 0) > 0 || !!p.item.attunement);
+      if (inv && (mode === 'any' || hasPowers)) addToInventory(h, { ...(p ? p.item : inv), ...(comp ? {} : { weaponId: id }) });
     });
 
   /** Adds what a pasted stat block was read into: a weapon to Attacks, the rest to the inventory. */
@@ -130,7 +137,9 @@ export function AddItemDialog({ mode, onClose, start = 'list', companionId }: { 
     if (w) addWeapon(w, inv, def);
     else
       update((d) => {
-        addToInventory(holder(d), comp ? inv : powered(inv, def).item);
+        // Armor or a shield remembers what it puts on, so the Equipment page can put it on and take it off.
+        const worn = isArmorDef(def) ? armorFromResolved(r) : null;
+        addToInventory(holder(d), comp ? inv : powered(inv, def, worn ? { wear: worn, kind: worn.shield ? 'shield' : 'armor', equipped: wearIt } : {}).item);
         const armor = wearIt ? armorFromResolved(r) : null;
         if (armor) putOn(d, armor);
       });

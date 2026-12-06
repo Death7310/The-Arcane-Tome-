@@ -10,7 +10,7 @@
 
 import { WEAPONS } from './data';
 import { blankFeature, type Character, type Weapon } from './model';
-import { attacksPerAction, hasFightingStyle, hasNick, isLight, lightAfterNick } from './rules';
+import { attacksPerAction, equippedWeapons, hasFightingStyle, hasNick, isLight, lightAfterNick } from './rules';
 
 /** Where a feature turned on from the Attacks panel says it came from. */
 export const SWITCHED_ON = 'Turned on in Attacks';
@@ -43,7 +43,7 @@ export function setTwoWeaponFighting(d: Character, on: boolean) {
 const baseOf = (w: Weapon) => WEAPONS.find((x) => w.name.trim().toLowerCase().startsWith(x.name.toLowerCase()));
 
 /** Light weapons whose mastery property is Nick (whether or not you use it now). */
-export const nickWeapons = (c: Pick<Character, 'weapons'>) => c.weapons.filter((w) => isLight(w) && (hasNick(w) || baseOf(w)?.mastery === 'Nick'));
+export const nickWeapons = (c: Pick<Character, 'weapons'>) => equippedWeapons(c).filter((w) => isLight(w) && (hasNick(w) || baseOf(w)?.mastery === 'Nick'));
 
 /** Uses (or stops using) the Nick mastery of those weapons. */
 export function setNick(d: Character, on: boolean) {
@@ -53,7 +53,7 @@ export function setNick(d: Character, on: boolean) {
 /** Your turn's attacks, in words, and how many: what the switches add up to. */
 export function turnPlan(c: Character): { attacks: number; light: 'none' | 'bonus' | 'nick'; twf: boolean; ruling: boolean; text: string } {
   const per = attacksPerAction(c);
-  const lights = c.weapons.filter(isLight);
+  const lights = equippedWeapons(c).filter(isLight);
   const light = lights.length < 2 ? 'none' : lights.some(hasNick) ? 'nick' : 'bonus';
   const twf = hasTwoWeaponFighting(c);
   // Dual Wielder (a feat): one more swing as a Bonus Action, with a different one-handed melee

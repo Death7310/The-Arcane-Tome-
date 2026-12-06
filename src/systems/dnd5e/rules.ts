@@ -59,10 +59,27 @@ export function abilityCheck(c: Character, a: Ability): Breakdown {
   return sum([...parts, ...d20Extras(c, 'check')]);
 }
 
+/** The weapons in your hands (ready to attack with): those not put away. */
+export const equippedWeapons = (c: Pick<Character, 'weapons'>): Weapon[] => c.weapons.filter((w) => w.equipped !== false);
+
+/**
+ * What your equipped items add to a number, one part each: a Ring of Protection's +1 AC. An item
+ * that needs attunement adds only while you're attuned to it.
+ */
+export function itemParts(c: Pick<Character, 'inventory'> & Partial<Pick<Character, 'armor'>>, key: 'ac' | 'saves' | 'spellAttack' | 'spellDc'): Part[] {
+  const on = (c.inventory ?? []).filter((i) => i.equipped && i.qty > 0 && (!i.attunement || i.attuned) && i.bonuses);
+  const parts = on.filter((i) => i.bonuses![key]).map((i) => ({ label: i.name, value: i.bonuses![key]! }));
+  // Bracers of Defense: only with no armor and no shield on.
+  const bare = !!c.armor && (!c.armor.armorId || c.armor.armorId === 'none') && !c.armor.shield;
+  if (key === 'ac' && bare) parts.push(...on.filter((i) => i.bonuses!.acNoArmor).map((i) => ({ label: i.name, value: i.bonuses!.acNoArmor! })));
+  return parts;
+}
+
 export function savingThrow(c: Character, a: Ability): Breakdown {
   return sum([
     { label: `${ABILITY_NAMES[a]} modifier`, value: mod(c, a) },
     { label: 'Proficiency', value: c.saveProfs[a] ? pb(c) : 0 },
+    ...itemParts(c, 'saves'),
     ...d20Extras(c, 'save'),
   ]);
 }
@@ -129,6 +146,7 @@ export function armorClass(c: Character): Breakdown {
   if (armor.category !== 'none' && hasFightingStyle(c, 'defense')) parts.push({ label: 'Defense fighting style', value: 1 });
   if (c.armor.shield) parts.push({ label: 'Shield', value: 2 });
   parts.push({ label: 'Other AC bonus', value: c.bonus.ac });
+  parts.push(...itemParts(c, 'ac'));
   for (const e of c.effects) if (e.ac) parts.push({ label: e.name, value: e.ac });
   return sum(parts);
 }
@@ -237,6 +255,7 @@ export function spellAttack(c: Character, spell?: Pick<Spell, 'abilityOverride' 
     { label: `${ABILITY_NAMES[a]} modifier`, value: mod(c, a) },
     { label: 'Proficiency', value: pb(c) },
     { label: 'Spell attack bonus', value: c.bonus.spellAttack },
+    ...itemParts(c, 'spellAttack'),
     { label: 'Exhaustion', value: exhaustionPenalty(c) },
   ]);
 }
@@ -250,6 +269,7 @@ export function spellSaveDc(c: Character, spell?: Pick<Spell, 'abilityOverride' 
     { label: `${ABILITY_NAMES[a]} modifier`, value: mod(c, a) },
     { label: 'Proficiency', value: pb(c) },
     { label: 'Save DC bonus', value: c.bonus.spellDc },
+    ...itemParts(c, 'spellDc'),
   ]);
 }
 
@@ -434,7 +454,7 @@ export function attacksPerAction(c: Character): { count: number; from: string } 
 export function actionAttacks(c: Character): { per: number; made: number; nick: 'none' | 'ready' | 'used' | 'off'; left: number; state: 'ready' | 'partial' | 'used' } {
   const per = attacksPerAction(c).count;
   const made = Math.min(c.turn.attacks, per);
-  const lights = c.weapons.filter(isLight);
+  const lights = equippedWeapons(c).filter(isLight);
   const nickWeapon = lights.length >= 2 && lights.some(hasNick);
   const nick = !nickWeapon ? 'none' : c.turn.lightExtra ? 'used' : c.turn.attacks > 0 && !c.turn.lightWith.length ? 'off' : 'ready';
   const left = per - made + (nick === 'ready' ? 1 : 0);
@@ -447,7 +467,7 @@ export function actionAttacks(c: Character): { per: number; made: number; nick: 
  * attacks with Extra Attack), when it's on and you have two Light weapons, one with Nick.
  */
 export function lightAfterNick(c: Character): boolean {
-  const lights = c.weapons.filter(isLight);
+  const lights = equippedWeapons(c).filter(isLight);
   return !!c.rulings?.lightAfterNick && lights.length >= 2 && lights.some(hasNick);
 }
 

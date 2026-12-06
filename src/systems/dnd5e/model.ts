@@ -100,6 +100,16 @@ export interface Weapon {
   properties: string;
   mastery: string;
   notes: string;
+  /** In hand (ready to attack with), or false when carried and not equipped: off the Attacks list. Unset: in hand. */
+  equipped?: boolean;
+  /** How its attacks look: an element (a frost blade's ice) and a shape; unset, from its damage and reach. */
+  fx?: Look | null;
+}
+
+/** A chosen look for an attack or a power: its element (the colour and particles) and how it travels. */
+export interface Look {
+  element?: Element;
+  shape?: Shape;
 }
 
 export type SpellResolution = 'attack' | 'save' | 'auto' | 'heal' | 'utility';
@@ -310,6 +320,28 @@ export interface Item {
   powers?: ItemPower[];
   /** The weapon in Attacks this item is (a magic weapon), whose hits its powers add to. */
   weaponId?: string;
+  /** What it is, for equipping: a weapon, armor, a shield, something worn or held (a ring, a cloak, a wand), or gear. */
+  kind?: 'weapon' | 'armor' | 'shield' | 'worn' | 'gear';
+  /** Worn or held now (armor on, a ring on a finger, a wand in hand). A weapon's is its weapon's. */
+  equipped?: boolean;
+  /** Needs attunement, and whether you're attuned to it (3 at most). */
+  attunement?: boolean;
+  attuned?: boolean;
+  rarity?: string;
+  /** Armor or a shield: what wearing it puts on (its armor, a shield, its magic bonus). */
+  wear?: { armorId: string; shield: boolean; magicBonus: number } | null;
+  /** What it adds while worn (and attuned, when it needs it): a Ring of Protection's +1 to AC and saves. */
+  bonuses?: ItemBonuses | null;
+}
+
+/** Bonuses an equipped item gives you. */
+export interface ItemBonuses {
+  ac?: number;
+  /** To AC only while you wear no armor and no shield (Bracers of Defense). */
+  acNoArmor?: number;
+  saves?: number;
+  spellAttack?: number;
+  spellDc?: number;
 }
 
 /** When something comes back: at dawn (with a Long Rest, or by hand), on a Long Rest, a Short Rest, or never. */
@@ -361,6 +393,8 @@ export interface ItemPower {
   /** Using it uses the item up (a potion drunk, a scroll read): one fewer. */
   consumes: boolean;
   text: string;
+  /** How it looks when used; unset, from its damage type. */
+  fx?: Look | null;
 }
 
 export function blankItemPower(partial: Partial<ItemPower> = {}): ItemPower {
@@ -414,11 +448,19 @@ export function readItem(raw: Partial<Item>): Item {
           return x;
         })
     : [];
+  const b = raw.bonuses && typeof raw.bonuses === 'object' ? raw.bonuses : null;
+  const bonuses: ItemBonuses | null = b
+    ? Object.fromEntries((['ac', 'acNoArmor', 'saves', 'spellAttack', 'spellDc'] as const).filter((k) => typeof b[k] === 'number' && Number.isFinite(b[k]) && b[k] !== 0).map((k) => [k, Math.round(b[k]!)]))
+    : null;
+  const w = raw.wear;
   return {
     ...{ id: uid(), name: '', qty: 1, weight: 0, notes: '' },
     ...raw,
     charges,
     powers,
+    bonuses: bonuses && Object.keys(bonuses).length ? bonuses : null,
+    wear: w && typeof w === 'object' && typeof w.armorId === 'string' ? { armorId: w.armorId, shield: !!w.shield, magicBonus: Number(w.magicBonus) || 0 } : null,
+    kind: ['weapon', 'armor', 'shield', 'worn', 'gear'].includes(raw.kind as string) ? raw.kind : undefined,
   } as Item;
 }
 

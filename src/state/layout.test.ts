@@ -102,7 +102,7 @@ describe('pages', () => {
 
   it('starts with the built-in pages, Features on Stats and Languages on its own page', () => {
     const l = defaultLayout();
-    expect(l.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Magic', 'Gear', 'Languages', 'Library']);
+    expect(l.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Magic', 'Equipment', 'Gear', 'Languages', 'Library']);
     expect(pagesOf(l, 'features')).toEqual(['stats']);
     expect(pagesOf(l, 'glance')).toEqual(['stats', 'combat']);
     expect(page(l, 'languages').panels).toEqual(['languages']);
@@ -160,7 +160,7 @@ describe('pages', () => {
     expect(onSheet(l, 'spells')).toBe(false);
     expect(l.columns[2]).toContain('tile:t1');
     l = renamePage(movePage(l, id, -1), id, 'Madness');
-    expect(l.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Magic', 'Gear', 'Languages', 'Madness', 'Library']);
+    expect(l.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Magic', 'Equipment', 'Gear', 'Languages', 'Madness', 'Library']);
     l = deletePage(l, id);
     expect(l.pages.some((p) => p.id === id)).toBe(false);
     expect(pagesOf(l, 'spells')).toEqual(['magic']);
@@ -184,7 +184,7 @@ describe('pages', () => {
     saved.pages = saved.pages.filter((p) => p.id !== 'enemies' && p.id !== 'counters');
     saved.pages.splice(2, 0, { id: 'p9', name: 'Homebrew', panels: [], custom: true });
     const l = normalizeLayout(JSON.parse(JSON.stringify(saved)));
-    expect(l.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Homebrew', 'Magic', 'Gear', 'Languages', 'Library']);
+    expect(l.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Homebrew', 'Magic', 'Equipment', 'Gear', 'Languages', 'Library']);
     expect(pagesOf(l, 'enemies')).toEqual(['enemies']);
   });
 
@@ -203,6 +203,7 @@ describe('pages', () => {
       ['enemies', 'Enemies', false],
       ['counters', 'Counters', false],
       ['magic', 'Magic', false],
+      ['equipment', 'Equipment', false],
       ['gear', 'Gear', false],
       ['languages', 'Languages', false],
       ['library', 'Library', false],
@@ -213,7 +214,7 @@ describe('pages', () => {
     expect(pagesOf(l, 'feats')).toEqual(['library']);
     expect(pagesOf(l, 'features')).toEqual(['p1']);
     const reset = resetLayout(l);
-    expect(reset.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Magic', 'Gear', 'Languages', 'Library', 'Homebrew']);
+    expect(reset.pages.map((p) => p.name)).toEqual(['Stats', 'Combat', 'Enemies', 'Counters', 'Magic', 'Equipment', 'Gear', 'Languages', 'Library', 'Homebrew']);
     expect(pagesOf(reset, 'features')).toEqual(['stats', 'p1']);
   });
 });

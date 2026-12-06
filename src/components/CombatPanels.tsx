@@ -11,7 +11,8 @@ import { addItemsToLibrary } from '../state/library';
 import { useCatalog } from '../state/catalog';
 import { AddItemDialog } from './Items';
 import { TargetStrip } from './Enemies';
-import { actionAttacks, armorClass, armorWarnings, attacksPerAction, hasNick, hitDice, isLight, lightAfterNick, lightExtraDamageBonus, maxHp, signed, speed, weaponAttack, weaponDamageBonus } from '../systems/dnd5e/rules';
+import { actionAttacks, armorClass, armorWarnings, attacksPerAction, equippedWeapons, hasNick, hitDice, isLight, lightAfterNick, lightExtraDamageBonus, maxHp, signed, speed, weaponAttack, weaponDamageBonus } from '../systems/dnd5e/rules';
+import { LookPicker, usualLook } from './Look';
 import { Check, ConfirmButton, NumField, Panel, SelectField, TextField, mathText } from './ui';
 import { isValid } from '../engine/dice';
 
@@ -257,8 +258,8 @@ export function TurnPanel() {
           </button>
         ))}
       </div>
-      {attacking && c.weapons.length > 0 && <AttackAction />}
-      {attacking && !c.weapons.length && <p className="hint">No weapons yet: add them in Attacks.</p>}
+      {attacking && equippedWeapons(c).length > 0 && <AttackAction />}
+      {attacking && !equippedWeapons(c).length && <p className="hint">No weapons in hand: add them in Attacks, or take one out on the Equipment page.</p>}
       <TimePasses />
       <p className="hint" style={{ marginBottom: 0 }}>
         Attacks, spells and features mark the Action, Bonus Action or Reaction they use. Hover an action for its rule.
@@ -305,7 +306,8 @@ function AttackAction() {
   const { char: c, update } = useChar();
   const t = useTable();
   const per = attacksPerAction(c);
-  const lights = c.weapons.filter(isLight);
+  const inHand = equippedWeapons(c);
+  const lights = inHand.filter(isLight);
   const offHand = lights.length >= 2;
   const nick = offHand && lights.some(hasNick);
   // Your DM's ruling: one more off-hand swing, as your Bonus Action, after the Nick swing.
@@ -346,7 +348,7 @@ function AttackAction() {
       </h4>
       <ol className="attack-steps">
         {Array.from({ length: per.count }, (_, i) =>
-          step(`a${i}`, `Attack ${i + 1}`, i === 0 ? 'The Attack action' : `${per.from}: the Attack action is ${per.count} attacks`, made > i, made === i, c.weapons.map((w) => swing(w))),
+          step(`a${i}`, `Attack ${i + 1}`, i === 0 ? 'The Attack action' : `${per.from}: the Attack action is ${per.count} attacks`, made > i, made === i, inHand.map((w) => swing(w))),
         )}
         {offHand &&
           step(
@@ -417,15 +419,20 @@ export function AttacksPanel() {
   const [pick, setPick] = useState('');
   const [adding, setAdding] = useState(false);
   // With two Light weapons, each gets a button for the Light property's extra attack.
-  const twoLight = c.weapons.filter(isLight).length >= 2;
+  const inHand = equippedWeapons(c);
+  const away = c.weapons.length - inHand.length;
+  const twoLight = inHand.filter(isLight).length >= 2;
   return (
     <Panel title="Attacks" tab="combat">
       <TargetStrip />
       {adding && <AddItemDialog mode="weapon" onClose={() => setAdding(false)} />}
-      {c.weapons.length > 0 && <AttackOptions twoLight={twoLight} />}
+      {inHand.length > 0 && <AttackOptions twoLight={twoLight} />}
       <div className="list">
         {c.weapons.length === 0 && <p className="hint">No weapons yet. Add one below.</p>}
+        {away > 0 && <p className="hint" style={{ margin: 0 }}>{away} weapon{away === 1 ? '' : 's'} put away: take {away === 1 ? 'it' : 'them'} in hand on the Equipment page.</p>}
         {c.weapons.map((w, idx) => {
+          // Weapons put away (Equipment page) aren't attacked with.
+          if (w.equipped === false) return null;
           const atk = weaponAttack(c, w);
           const bonus = weaponDamageBonus(c, w);
           const dmgText = w.damage.map((d, i) => `${i === 0 && bonus ? `${d.dice}${signed(bonus)}` : d.dice} ${d.type}`).join(' + ');
@@ -476,6 +483,7 @@ export function AttacksPanel() {
                   </div>
                   <TextField label="Properties" id={`w-props-${w.id}`} value={w.properties} onChange={(v) => update((d) => void (d.weapons[idx].properties = v))} />
                   <TextField label="Description" id={`w-notes-${w.id}`} multiline value={w.notes} placeholder="What the weapon does, its rarity, attunement…" onChange={(v) => update((d) => void (d.weapons[idx].notes = v))} />
+                  <LookPicker idBase={`wlk-${w.id}`} look={w.fx} usual={usualLook(w)} onChange={(l) => update((d) => void (d.weapons[idx].fx = l))} />
                   <FillFromText weapon={w} onApply={(next) => update((d) => void (d.weapons[idx] = { ...next, id: w.id }))} />
                   <div className="row">
                     <button type="button" className="btn small" onClick={() => update((d) => void d.weapons[idx].damage.push({ dice: '1d6', type: 'fire' }))}>

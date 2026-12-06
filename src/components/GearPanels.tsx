@@ -254,6 +254,11 @@ export function InventoryPanel() {
                   {it.charges ? `${it.charges.max - it.charges.used}/${it.charges.max}` : '✦'}
                 </span>
               )}
+              {(it.equipped || it.attuned) && (
+                <span className="hint inv-charges" title="On you: see the Equipment page">
+                  {it.attuned ? 'attuned' : it.kind === 'weapon' ? 'in hand' : 'worn'}
+                </span>
+              )}
               <NumField value={it.qty} min={0} ariaLabel="Quantity" id={`inv-qty-${it.id}`} className="ac" onChange={(n) => update((d) => void (d.inventory[idx].qty = n))} />
               <NumField value={it.weight} min={0} step={0.1} ariaLabel="Weight each (lb)" id={`inv-wt-${it.id}`} className="ac" onChange={(n) => update((d) => void (d.inventory[idx].weight = n))} />
               <button type="button" className="btn small ghost icon" aria-label={`Remove ${it.name}`} onClick={() => update((d) => void d.inventory.splice(idx, 1))}>

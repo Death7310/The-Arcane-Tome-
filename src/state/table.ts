@@ -565,7 +565,9 @@ export function useTableState(char: Character, update: Update) {
       // An item's power that's on (Flame Tongue ablaze) joins every hit with this weapon.
       const lit = activeDamage(c, w);
       for (const { power } of lit) damage.push({ dice: tidyDice(resolveTokens(power.dice, c)), type: (power.damageType || w.damage[0]?.type || 'force') as DamageType, known: [] });
-      const element = (w.damage[0]?.type ?? 'bludgeoning') as FxElement;
+      // Its look, if you chose one (a frost blade's ice), else its damage type's.
+      const element = (w.fx?.element ?? w.damage[0]?.type ?? 'bludgeoning') as FxElement;
+      const shape = w.fx?.shape ?? (w.ranged ? 'bolt' : 'touch');
       const res = attackOnce(weaponAttack(c, w), mode, damage, dmgBonus, { orb: false }, vs);
       const warn = actingWarning();
       const from = centerOf(originEl);
@@ -606,7 +608,8 @@ export function useTableState(char: Character, update: Update) {
         phases,
         from,
         () => {
-          perform({ element, shape: w.ranged ? 'bolt' : 'touch', from: w.ranged ? from : to, to, power: 0, outcome: res.outcome, label: label(res.outcome, res.dealt, '') });
+          const travels = shape === 'bolt' || shape === 'ray' || shape === 'line' || shape === 'cone';
+          perform({ element, shape, from: travels ? from : to, to, power: 0, outcome: res.outcome, label: label(res.outcome, res.dealt, '') });
           const at = noteAttack(vs, res, w.name, 'you', '', youWho(charRef.current));
           push({
             title: vs ? `${w.name} → ${vs.name}` : w.name,
@@ -908,7 +911,7 @@ export function useTableState(char: Character, update: Update) {
       setLog((l) => l.map((e) => (e.id === entryId ? next : e)));
       setLatest(next);
       const from = centerOf(originEl);
-      perform({ element: type as FxElement, shape: 'burst', from, to: fx.defaultTarget(from), power: 0, outcome: 'hit', label: `+${dealt} ${type}` });
+      perform({ element: (p.fx?.element ?? type) as FxElement, shape: p.fx?.shape ?? 'burst', from, to: fx.defaultTarget(from), power: 0, outcome: 'hit', label: `+${dealt} ${type}` });
     },
     [update],
   );
@@ -944,7 +947,7 @@ export function useTableState(char: Character, update: Update) {
       const subtitle = [warn, left, p.consumes ? `${live.name} used up` : ''].filter(Boolean).join(' · ') || undefined;
       const from = centerOf(originEl);
       const type = p.damageType || 'force';
-      const element = (p.rollKind === 'healing' ? 'healing' : type) as FxElement;
+      const element = (p.fx?.element ?? (p.rollKind === 'healing' ? 'healing' : type)) as FxElement;
       const dice = p.dice.trim() ? tidyDice(resolveTokens(p.dice, c)) : '';
       const damage = dice && isValid(dice) && p.rollKind === 'damage' ? [{ dice, type: type as DamageType, known: [] as Part[] }] : [];
       if (p.attack) {
@@ -959,7 +962,9 @@ export function useTableState(char: Character, update: Update) {
           phases,
           from,
           () => {
-            perform({ element, shape: p.attack === 'ranged' ? 'bolt' : 'touch', from: p.attack === 'ranged' ? from : to, to, power: 0, outcome: res.outcome, label: label(res.outcome, res.dealt, '') });
+            const shape = p.fx?.shape ?? (p.attack === 'ranged' ? 'bolt' : 'touch');
+            const travels = shape === 'bolt' || shape === 'ray' || shape === 'line' || shape === 'cone';
+            perform({ element, shape, from: travels ? from : to, to, power: 0, outcome: res.outcome, label: label(res.outcome, res.dealt, '') });
             const at = noteAttack(vs, res, title, 'you', '', youWho(charRef.current));
             push({ title: vs ? `${title} → ${vs.name}` : title, subtitle, lines: [...res.lines, ...(at ? at.lines : []), ...tail], element, ...(at ? { targets: [at.target] } : {}) });
           },
@@ -988,7 +993,7 @@ export function useTableState(char: Character, update: Update) {
         [phaseOf([counted([{ r, known: [], element, orb: true }], amount, healing ? 'healing' : type, verdict)])],
         from,
         () => {
-          perform({ element, shape: healing ? 'aura' : /line|bolt/i.test(p.text) ? 'bolt' : 'burst', from, to: healing ? undefined : fx.defaultTarget(from), power: 1, outcome: 'hit', label: healing ? `+${amount}` : `${amount} ${type}` });
+          perform({ element, shape: p.fx?.shape ?? (healing ? 'aura' : /line|bolt/i.test(p.text) ? 'bolt' : 'burst'), from, to: healing ? undefined : fx.defaultTarget(from), power: 1, outcome: 'hit', label: healing ? `+${amount}` : `${amount} ${type}` });
           push({ title: effect ? `${title} → ${effect.enemies[0].name}` : title, subtitle, lines: [...lines, ...tail], element, ...(healing ? { healing: amount } : {}), ...(effect ? { targets: [effect] } : {}) });
         },
         {},

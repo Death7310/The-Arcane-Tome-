@@ -33,6 +33,7 @@ export const PANELS = {
   compendium: ['library'],
   backgrounds: ['library'],
   books: ['library'],
+  equipment: ['equipment'],
   inventory: ['gear'],
   notes: ['gear'],
   languages: ['languages'],
@@ -83,6 +84,7 @@ export const BUILT_IN_PAGES = [
   { id: 'enemies', name: 'Enemies' },
   { id: 'counters', name: 'Counters' },
   { id: 'magic', name: 'Magic' },
+  { id: 'equipment', name: 'Equipment' },
   { id: 'gear', name: 'Gear' },
   { id: 'languages', name: 'Languages' },
   { id: 'library', name: 'Library' },
@@ -97,7 +99,7 @@ export const ownTab = (p: Pick<Page, 'id' | 'custom'>): boolean => p.custom || O
 const DEFAULT_COLUMNS: PanelKey[][] = [
   ['identity', 'abilities', 'glance', 'languages', 'feats', 'featureLibrary', 'species', 'counters'],
   ['initiative', 'enemies', 'battle', 'vitals', 'conditions', 'turn', 'attacks', 'items', 'companions', 'skills'],
-  ['spells', 'compendium', 'features', 'inventory', 'notes', 'backgrounds', 'books'],
+  ['spells', 'compendium', 'features', 'equipment', 'inventory', 'notes', 'backgrounds', 'books'],
 ];
 
 /** The built-in pages' panels, in phone order. */
@@ -107,6 +109,7 @@ const DEFAULT_PAGE_PANELS: Record<string, PanelKey[]> = {
   enemies: ['enemies', 'battle'],
   counters: ['counters'],
   magic: ['spells'],
+  equipment: ['equipment', 'items'],
   gear: ['inventory', 'notes'],
   languages: ['languages'],
   library: ['books', 'species', 'compendium', 'feats', 'featureLibrary', 'backgrounds'],
