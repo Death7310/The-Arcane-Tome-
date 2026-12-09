@@ -104,6 +104,8 @@ export interface Weapon {
   equipped?: boolean;
   /** How its attacks look: an element (a frost blade's ice) and a shape; unset, from its damage and reach. */
   fx?: Look | null;
+  /** The weapon it's made from ("Rapier" for a magic rapier you made), when known. */
+  base?: string;
 }
 
 /** A chosen look for an attack or a power: its element (the colour and particles) and how it travels. */

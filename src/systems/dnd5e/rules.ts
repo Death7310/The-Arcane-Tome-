@@ -144,7 +144,12 @@ export function armorClass(c: Character): Breakdown {
   parts.push({ label: 'Armor enchantment', value: c.armor.magicBonus });
   // The Defense fighting style: +1 while wearing Light, Medium or Heavy armor.
   if (armor.category !== 'none' && hasFightingStyle(c, 'defense')) parts.push({ label: 'Defense fighting style', value: 1 });
-  if (c.armor.shield) parts.push({ label: 'Shield', value: 2 });
+  if (c.armor.shield) {
+    parts.push({ label: 'Shield', value: 2 });
+    // A magic shield's +1 (the one you wear, from your inventory).
+    const magic = (c.inventory ?? []).filter((i) => i.wear?.shield && i.equipped && i.qty > 0 && i.wear.magicBonus).sort((a, b) => b.wear!.magicBonus - a.wear!.magicBonus)[0];
+    if (magic) parts.push({ label: magic.name, value: magic.wear!.magicBonus });
+  }
   parts.push({ label: 'Other AC bonus', value: c.bonus.ac });
   parts.push(...itemParts(c, 'ac'));
   for (const e of c.effects) if (e.ac) parts.push({ label: e.name, value: e.ac });

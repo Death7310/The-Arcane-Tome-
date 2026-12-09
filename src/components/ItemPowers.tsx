@@ -102,41 +102,57 @@ function SpellPower({ item, p }: { item: Item; p: ItemPower }) {
   );
 }
 
-/** One item's card: its charges (spend, get back, dawn) and its powers to press. */
-function ItemCard({ item }: { item: Item }) {
-  const { char: c, update } = useChar();
+/**
+ * An item's charges: pips, spend one, get one back, refill them all, and (when they come back at
+ * dawn) roll what dawn gives back.
+ */
+export function ChargesRow({ item }: { item: Item }) {
+  const { update } = useChar();
   const t = useTable();
-  const set = (fn: (x: Item) => void) =>
+  const ch = item.charges;
+  if (!ch) return null;
+  const set = (fn: (x: NonNullable<Item['charges']>) => void) =>
     update((d) => {
       const x = d.inventory.find((y) => y.id === item.id);
-      if (x) fn(x);
+      if (x?.charges) fn(x.charges);
     });
-  const ch = item.charges;
+  return (
+    <div className="row item-charges">
+      <span className="pips" aria-hidden="true">
+        {ch.max <= 20 && Array.from({ length: ch.max }, (_, i) => <i key={i} className={i < ch.max - ch.used ? '' : 'spent'} />)}
+      </span>
+      <span className="hint">{chargesLine(ch)}</span>
+      <span className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+        <button type="button" className="btn small ghost icon" aria-label={`${item.name}: spend a charge`} disabled={ch.used >= ch.max} onClick={() => set((x) => void (x.used = Math.min(x.max, x.used + 1)))}>
+          −
+        </button>
+        <button type="button" className="btn small ghost icon" aria-label={`${item.name}: get a charge back`} disabled={ch.used <= 0} onClick={() => set((x) => void (x.used = Math.max(0, x.used - 1)))}>
+          +
+        </button>
+        <button type="button" className="btn small ghost" title="All its charges back" disabled={ch.used <= 0} onClick={() => set((x) => void (x.used = 0))}>
+          Refill
+        </button>
+        {ch.when === 'dawn' && ch.used > 0 && (
+          <button type="button" className="btn small ghost" title="Dawn without a Long Rest: roll what it regains now" onClick={() => t.itemDawn(item.id)}>
+            Dawn
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** One item's card: its charges (spend, get back, refill, dawn) and its powers to press. */
+function ItemCard({ item }: { item: Item }) {
+  const { char: c } = useChar();
+  const t = useTable();
   return (
     <div className="item-card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <b>{item.name}</b>
         {item.qty > 1 && <span className="hint">×{item.qty}</span>}
       </div>
-      {ch && (
-        <div className="row item-charges">
-          <span className="pips" aria-hidden="true">
-            {ch.max <= 20 && Array.from({ length: ch.max }, (_, i) => <i key={i} className={i < ch.max - ch.used ? '' : 'spent'} />)}
-          </span>
-          <span className="hint">{chargesLine(ch)}</span>
-          <button type="button" className="btn small ghost icon" aria-label="Spend a charge" disabled={ch.used >= ch.max} onClick={() => set((x) => void (x.charges!.used = Math.min(x.charges!.max, x.charges!.used + 1)))}>
-            −
-          </button>
-          <button type="button" className="btn small ghost icon" aria-label="Get a charge back" disabled={ch.used <= 0} onClick={() => set((x) => void (x.charges!.used = Math.max(0, x.charges!.used - 1)))}>
-            +
-          </button>
-          {ch.when === 'dawn' && ch.used > 0 && (
-            <button type="button" className="btn small ghost" title="Dawn without a Long Rest: roll what it regains now" onClick={() => t.itemDawn(item.id)}>
-              Dawn
-            </button>
-          )}
-        </div>
-      )}
+      <ChargesRow item={item} />
       <div className="comp-actions">
         {(item.powers ?? []).map((p) =>
           p.kind === 'spell' ? (
@@ -319,8 +335,8 @@ export function ItemPowersEditor({ item }: { item: Item }) {
       </div>
       {ch && (
         <div className="grid-2">
-          <NumField label="Charges" id={`ic-max-${item.id}`} value={ch.max} min={1} onChange={(n) => set((x) => void (x.charges = { ...x.charges!, max: n, used: Math.min(n, x.charges!.used) }))} />
-          <NumField label="Spent" id={`ic-used-${item.id}`} value={ch.used} min={0} max={ch.max} onChange={(n) => set((x) => void (x.charges = { ...x.charges!, used: n }))} />
+          <NumField label="Charges (most it holds)" id={`ic-max-${item.id}`} value={ch.max} min={1} onChange={(n) => set((x) => void (x.charges = { ...x.charges!, max: n, used: Math.min(n, x.charges!.used) }))} />
+          <NumField label="Charges left" id={`ic-left-${item.id}`} value={ch.max - ch.used} min={0} max={ch.max} onChange={(n) => set((x) => void (x.charges = { ...x.charges!, used: Math.max(0, x.charges!.max - n) }))} />
           <TextField label="Comes back (dice, a number, or all)" id={`ic-back-${item.id}`} value={ch.regain} placeholder="1d6 + 1" onChange={(v) => set((x) => void (x.charges = { ...x.charges!, regain: v }))} />
           <SelectField label="When" id={`ic-when-${item.id}`} value={ch.when} options={WHEN} onChange={(v) => set((x) => void (x.charges = { ...x.charges!, when: v }))} />
           <ConfirmButton label="No charges" onConfirm={() => set((x) => void (x.charges = null))} />
