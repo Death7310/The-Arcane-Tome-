@@ -44,9 +44,19 @@ async function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => I
   });
 }
 
-export const listPacks = (): Promise<Pack[]> => run('readonly', (s) => s.getAll() as IDBRequest<Pack[]>).then((ps) => ps.sort((a, b) => a.createdAt - b.createdAt));
-export const putPack = (p: Pack) => run('readwrite', (s) => s.put(p));
-export const deletePack = (id: string) => run('readwrite', (s) => s.delete(id));
+const readAll = (): Promise<Pack[]> => run('readonly', (s) => s.getAll() as IDBRequest<Pack[]>).then((ps) => ps.sort((a, b) => a.createdAt - b.createdAt));
+let reading: Promise<Pack[]> | null = null;
+/**
+ * Every pack, oldest first. Reads that overlap share one read: at start-up the sheet and the
+ * Books panel both ask, and a big library (whole rulebooks) shouldn't be read into memory twice.
+ */
+export function listPacks(): Promise<Pack[]> {
+  if (!reading) reading = readAll().finally(() => (reading = null));
+  return reading;
+}
+// A write starts the next read afresh (not one begun before it).
+export const putPack = (p: Pack) => ((reading = null), run('readwrite', (s) => s.put(p)));
+export const deletePack = (id: string) => ((reading = null), run('readwrite', (s) => s.delete(id)));
 
 /** A pack ready to save, from what a document (or an AI's JSON) was read into. */
 export function packFrom(name: string, source: string, r: ReadResult): Pack {

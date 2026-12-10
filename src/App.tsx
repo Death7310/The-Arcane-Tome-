@@ -300,11 +300,14 @@ export default function App() {
   // Pick up the phone's save file if it is newer than what the web view remembers.
   useEffect(() => {
     if (!isNative()) return;
-    void readNativeSave().then((raw) => {
-      const fromFile = raw ? parseSaved(raw) : null;
-      if (fromFile && fromFile.savedAt > state.savedAt) setState(fromFile);
-      setHydrated(true);
-    });
+    void readNativeSave()
+      .then((raw) => {
+        const fromFile = raw ? parseSaved(raw) : null;
+        if (fromFile && fromFile.savedAt > state.savedAt) setState(fromFile);
+      })
+      .catch((e) => console.error('The save file could not be read:', e))
+      // Saving goes on either way (an unreadable file must not stop every later save).
+      .finally(() => setHydrated(true));
     // Runs once at start-up.
   }, []);
 

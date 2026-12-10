@@ -8,8 +8,45 @@
     <meta name="theme-color" content="#15131b" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E %3Crect width='512' height='512' rx='112' fill='%2315131b'/%3E %3Cpolygon points='256.0,66.0 420.5,161.0 420.5,351.0 256.0,446.0 91.5,351.0 91.5,161.0' fill='%23221e2d' stroke='%23dcae55' stroke-width='14.0' stroke-linejoin='round'/%3E %3Cpolygon points='256.0,158.0 353.0,322.0 159.0,322.0' fill='%23dcae55' fill-opacity='0.22' stroke='%23dcae55' stroke-width='14.0' stroke-linejoin='round'/%3E %3Cline x1='256.0' y1='158.0' x2='256.0' y2='66.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='256.0' y1='158.0' x2='420.5' y2='161.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='256.0' y1='158.0' x2='91.5' y2='161.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='353.0' y1='322.0' x2='420.5' y2='161.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='353.0' y1='322.0' x2='420.5' y2='351.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='353.0' y1='322.0' x2='256.0' y2='446.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='159.0' y1='322.0' x2='256.0' y2='446.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='159.0' y1='322.0' x2='91.5' y2='351.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3Cline x1='159.0' y1='322.0' x2='91.5' y2='161.0' stroke='%23dcae55' stroke-width='10.0' stroke-linecap='round' stroke-opacity='0.75'/%3E %3C/svg%3E" />
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="background: #15131b">
+    <div id="root"><p id="boot" style="margin: 0; padding: 40vh 24px 0; text-align: center; color: #b9b1c9; font: 16px/1.5 system-ui, sans-serif">Opening the tome…</p></div>
+    <script>
+      // If the app can't start (its code fails to load, or fails before it draws), say so with the
+      // error instead of leaving a blank screen. Old-style JavaScript, so it runs on any phone.
+      (function () {
+        var shown = false;
+        function show(what) {
+          if (window.__tomeStarted || shown) return;
+          shown = true;
+          var box = document.createElement('div');
+          box.id = 'boot-problem';
+          box.setAttribute('role', 'alert');
+          box.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;overflow:auto;padding:48px 20px 20px;background:#15131b;color:#ece6f6;font:16px/1.5 system-ui,sans-serif';
+          box.innerHTML =
+            '<h1 style="font-size:20px;margin:0 0 8px;color:#dcae55">Arcane Tome couldn\u2019t open</h1>' +
+            '<p style="margin:0 0 8px">Your characters are still saved on this device. Don\u2019t uninstall the app or clear its storage: that would delete them.</p>' +
+            '<p style="margin:0 0 4px">What went wrong (send this to whoever helps you with the app):</p>' +
+            '<pre id="boot-what" style="white-space:pre-wrap;word-break:break-word;background:#221e2d;padding:10px;border-radius:8px;font-size:13px"></pre>' +
+            '<button type="button" id="boot-again" style="font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #dcae55;background:#221e2d;color:#ece6f6">Try again</button>';
+          document.body.appendChild(box);
+          document.getElementById('boot-what').textContent = what + '\n\n' + navigator.userAgent;
+          document.getElementById('boot-again').onclick = function () { location.reload(); };
+        }
+        window.__bootProblem = show;
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && t !== window && (t.src || t.href)) show('A file didn\u2019t load: ' + (t.src || t.href));
+          else show((e.message || 'An error') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ':' + e.colno + ')' : ''));
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e.reason;
+          show('An error while starting: ' + ((r && (r.stack || r.message)) || String(r)));
+        });
+        setTimeout(function () {
+          show('It\u2019s been 20 seconds and the app still hasn\u2019t drawn anything.');
+        }, 20000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
